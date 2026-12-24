@@ -1,7 +1,7 @@
 from conftest import make_package
 
 from whatsnew.html import render
-from whatsnew.report import SUMMARY_NOTE, Comparison, Report
+from whatsnew.report import Comparison, Report
 
 
 def manifest(version, homepage, sound):
@@ -19,7 +19,6 @@ def test_report():
 
     assert render(Report([comparison])) == (
         '<div class="whatsnew">\n'
-        f'<p class="summary">{SUMMARY_NOTE}</p>\n'
         "<h3>Packages (1)</h3>\n<ul>\n"
         '<li class="changed"><a href="https://example.org">cat</a> <code>1.0 → 2.0</code>'
         ' <a href="https://example.org/log">changelog</a>'

@@ -5,12 +5,12 @@ from rich.style import Style
 from rich.text import Text
 
 from whatsnew.compare import outline
-from whatsnew.report import SUMMARY_NOTE
 
 PIPED_WIDTH = 120
 MAX_DETAIL_WIDTH = 28
 LINE_INDENT = " " * 6
 SUMMARY_BAR = "│ "
+BULLET = "• "
 
 console = Console(highlight=False, width=None if sys.stdout.isatty() else PIPED_WIDTH)
 
@@ -19,10 +19,10 @@ def print_title(title, count):
     console.print(Text.assemble("\n", (title, "bold cyan"), (f" ({count})", "dim")))
 
 
-def print_summary(text, bullet="• "):
-    width = console.width - len(LINE_INDENT + SUMMARY_BAR + bullet)
+def print_summary(text):
+    width = console.width - len(LINE_INDENT + SUMMARY_BAR + BULLET)
     for index, line in enumerate(Text(text).wrap(console, width)):
-        prefix = " " * len(bullet) if index else bullet
+        prefix = " " * len(BULLET) if index else BULLET
         console.print(Text.assemble(LINE_INDENT, (SUMMARY_BAR, "magenta"), prefix, line))
 
 
@@ -57,8 +57,6 @@ def print_section(section):
 
 def print_report(report):
     console.print("\n📋 [bold]What's new[/bold]")
-    if report.has_summaries:
-        print_summary(SUMMARY_NOTE, bullet="")
 
     for part in outline(report, console.width - len(LINE_INDENT)):
         if part.name:

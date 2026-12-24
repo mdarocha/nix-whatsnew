@@ -2,7 +2,7 @@ import re
 from urllib.parse import quote
 
 from whatsnew.compare import outline
-from whatsnew.report import SUMMARY_NOTE, count, format_summary
+from whatsnew.report import count, format_summary
 
 WIDTH = 120
 URL_CHARACTERS = ":/?#@!$&'*+,;=%~"
@@ -103,7 +103,4 @@ def render_part(part):
 
 
 def render(report):
-    blocks = ["## 📋 What's new"]
-    if report.has_summaries:
-        blocks.append(f"> {SUMMARY_NOTE}")
-    return "\n\n".join(blocks + [render_part(part) for part in outline(report, WIDTH)]) + "\n"
+    return "\n\n".join(["## 📋 What's new", *map(render_part, outline(report, WIDTH))]) + "\n"

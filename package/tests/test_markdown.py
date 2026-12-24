@@ -1,7 +1,7 @@
 from conftest import make_input, make_package
 
 from whatsnew.markdown import code, escape, render
-from whatsnew.report import SUMMARY_NOTE, Comparison, Report
+from whatsnew.report import Comparison, Report
 
 
 def manifest(**parts):
@@ -21,7 +21,6 @@ def test_report():
 
     assert render(Report([comparison])) == (
         "## 📋 What's new\n\n"
-        f"> {SUMMARY_NOTE}\n\n"
         "### home\n\n"
         "#### Packages (2)\n\n"
         "🟡 **`cat`** `1.0 → 2.0` · [changelog](https://example.org/log)\n\n"

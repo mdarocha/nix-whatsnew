@@ -18,8 +18,6 @@ ADDED = Kind("+", "green", "🟢")
 REMOVED = Kind("-", "red", "🔴")
 CHANGED = Kind("~", "yellow", "🟡")
 
-# Shown in the style of the summaries.
-SUMMARY_NOTE = "Text in this style is written by an AI model from changelogs and version changes. It can be wrong."
 CODE_SPAN = re.compile(r"`([^`]+)`")
 
 
@@ -113,10 +111,6 @@ class Report:
         for comparison in self.comparable:
             return comparison.old["inputs"], comparison.new["inputs"]
         return {}, {}
-
-    @property
-    def has_summaries(self):
-        return bool(self.input_summaries) or any(comparison.package_summaries for comparison in self.comparisons)
 
 
 def change_kind(old, new):

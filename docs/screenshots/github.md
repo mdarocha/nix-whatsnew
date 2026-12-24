@@ -1,7 +1,5 @@
 ## 📋 What's new
 
-> Text in this style is written by an AI model from changelogs and version changes. It can be wrong.
-
 #### Flake inputs (1)
 
 🟡 **[nixpkgs](https://github.com/NixOS/nixpkgs)** `9166c1c (2026-12-03) → 1e69be9 (2026-12-17)` · [changes](https://github.com/NixOS/nixpkgs/compare/9166c1c574e359658c018c4a8a852ded7e553a18...1e69be93f90631933f1b6cb823bc985c152d2575)

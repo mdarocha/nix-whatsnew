@@ -44,7 +44,6 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
     output = whatsnew(packages("1.0"), {"packages": {**packages("2.0")["packages"], **dog}})
 
     assert output.index("cat  1.0 → 2.0") < output.index("│ • Purrs now.") < output.index("+ dog")
-    assert "written by an AI model" in output
     assert summarizer.request == {
         "packages": [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}],
         "inputs": {"updates": []},

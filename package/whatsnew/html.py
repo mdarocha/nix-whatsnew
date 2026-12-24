@@ -3,7 +3,7 @@
 from html import escape
 
 from whatsnew.compare import outline
-from whatsnew.report import ADDED, CHANGED, REMOVED, SUMMARY_NOTE, count, format_summary
+from whatsnew.report import ADDED, CHANGED, REMOVED, count, format_summary
 
 WIDTH = 120
 CLASSES = {ADDED: "added", REMOVED: "removed", CHANGED: "changed"}
@@ -65,6 +65,5 @@ def render_part(part):
 
 
 def render(report):
-    blocks = [f'<p class="summary">{SUMMARY_NOTE}</p>'] if report.has_summaries else []
-    blocks += [render_part(part) for part in outline(report, WIDTH)]
-    return "\n".join(['<div class="whatsnew">', *blocks, "</div>"]) + "\n"
+    parts = map(render_part, outline(report, WIDTH))
+    return "\n".join(['<div class="whatsnew">', *parts, "</div>"]) + "\n"
