@@ -7,7 +7,7 @@ from whatsnew.summaries import SUMMARIZER
 
 FAKE_SUMMARIZER = """\
 #!/bin/sh
-cat > "$0.updates"
+cat > "$0.request"
 cat "$0.answer"
 """
 
@@ -54,9 +54,9 @@ class Summarizer:
         self.path.with_suffix(".answer").write_text(json.dumps(summaries))
 
     @property
-    def updates(self):
-        updates = self.path.with_suffix(".updates")
-        return json.loads(updates.read_text()) if updates.exists() else None
+    def request(self):
+        request = self.path.with_suffix(".request")
+        return json.loads(request.read_text()) if request.exists() else None
 
 
 @pytest.fixture(autouse=True)

@@ -79,7 +79,7 @@ afterAll(() => server.stop(true));
 
 beforeEach(async () => {
   requests = [];
-  answer = { packages: [] };
+  answer = { updates: [] };
   home = await mkdtemp(join(tmpdir(), "whatsnew-"));
 });
 
@@ -104,8 +104,12 @@ async function logIn({
   await Bun.write(join(agent, "config.yml"), JSON.stringify(config));
 }
 
-function start(pages: string[], env: Record<string, string> = {}) {
-  const updates = pages.map((page) => ({
+function start(
+  pages: string[],
+  env: Record<string, string> = {},
+  systems: object[] = [],
+) {
+  const packages = pages.map((page) => ({
     name: "cat",
     old: "1.0",
     new: "2.0",
@@ -113,18 +117,18 @@ function start(pages: string[], env: Record<string, string> = {}) {
   }));
   return Bun.spawn([process.execPath, PROGRAM], {
     env: { HOME: home, PATH: process.env.PATH, ...env },
-    stdin: new Blob([JSON.stringify(updates)]),
+    stdin: new Blob([JSON.stringify({ packages, systems })]),
     stderr: "pipe",
   });
 }
 
 async function summarize(...pages: string[]): Promise<unknown> {
-  return JSON.parse(await start(pages).stdout.text());
+  return JSON.parse(await start(pages).stdout.text())?.packages ?? null;
 }
 
 test("asks the smol model of omp about the part between the versions", async () => {
   await logIn();
-  answer = { packages: [{ id: 0, lines: ["Purrs now."] }] };
+  answer = { updates: [{ id: 0, lines: ["Purrs now."] }] };
 
   expect(await summarize("changelog", "missing")).toEqual([["Purrs now."], []]);
 
@@ -154,6 +158,27 @@ test("uses Haiku with medium effort unless omp has another smol model", async ()
   });
 });
 
+test("asks what the update of an input changes for each system", async () => {
+  await logIn();
+  answer = { updates: [{ id: 0, lines: ["New toys."] }] };
+  const system = {
+    inputs: [{ name: "cats", repository: null, old: null, new: null }],
+    packages: ["toy: 1 → 2"],
+    modules: ["cat.food"],
+  };
+
+  const output = await start([], {}, [system, system]).stdout.text();
+
+  expect(JSON.parse(output)).toEqual({
+    packages: [],
+    systems: [[["New toys."]], [["New toys."]]],
+  });
+  expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual({
+    ...system,
+    inputs: [{ id: 0, ...system.inputs[0] }],
+  });
+});
+
 test("the page of a release is read with the ones before it", async () => {
   await logIn();
   await summarize("releases/tag/2.0");
@@ -172,13 +197,19 @@ test("long changelogs are sent separately", async () => {
 
 test("answers about other packages are ignored", async () => {
   await logIn();
-  answer = { packages: [{ id: 7, lines: ["Barks."] }] };
+  answer = { updates: [{ id: 7, lines: ["Barks."] }] };
   expect(await summarize("changelog")).toEqual([[]]);
+});
+
+test("a long answer is cut", async () => {
+  await logIn();
+  answer = { updates: [{ id: 0, lines: ["1", "2", "3", "4", "5", "6"] }] };
+  expect(await summarize("changelog")).toEqual([["1", "2", "3", "4", "5"]]);
 });
 
 test("a malformed answer is no summary", async () => {
   await logIn();
-  answer = { packages: "none" };
+  answer = { updates: "none" };
   expect(await summarize("changelog")).toEqual([[]]);
 });
 

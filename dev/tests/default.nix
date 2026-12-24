@@ -99,7 +99,9 @@ in
         whatsnew ${nixos ./flake/nixos/old.nix} ${nixos ./flake/nixos/new.nix} > output
         ${expect {
           present = [
+            "+ figlet "
             "+ hello "
+            "+ lolcat "
             "+ nginx "
             "~ networking.hostName  old → new"
             "~ environment.etc.note.source  note.txt → nixos/new.nix"
@@ -108,6 +110,7 @@ in
           ];
           absent = [
             "Flake inputs"
+            "cowsay "
             "environment.etc.ignored"
             "environment.systemPackages"
             "services.openssh.settings"

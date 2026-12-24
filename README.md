@@ -4,12 +4,12 @@
 
 Shows what changed in a NixOS or Home Manager configuration, after you apply it or in a pull request: flake inputs, package versions and the options you set, with links to changelogs and diffs.
 
-![Changes in a Home Manager configuration, with summaries of the package updates](docs/screenshots/home-manager.png)
+![Changes in a Home Manager configuration, with summaries under the updates](docs/screenshots/home-manager.png)
 
 <details>
 <summary>NixOS example</summary>
 
-![Changes in a NixOS configuration, with a summary of the Tailscale update](docs/screenshots/nixos.png)
+![Changes in a NixOS configuration, with summaries of the nixpkgs and Tailscale updates](docs/screenshots/nixos.png)
 
 </details>
 
@@ -18,6 +18,8 @@ The images show the output for the [example data](docs/example). In a pull reque
 ## How it works
 
 The NixOS or Home Manager module saves a manifest, `whatsnew.json`, in every generation. `whatsnew` compares the manifests of two generations, so it doesn't evaluate or build either of them.
+
+The packages in a manifest are the installed ones, and those in the `package` option and the package lists of enabled modules, such as `services.nginx.package` or the plugins of nixvim. Package lists in options that your flake declares count too. Add what a wrapper hides with `whatsnew.packages`, or give the wrapper the version and `meta` of the package it runs.
 
 ## Setup
 
@@ -46,13 +48,13 @@ Import `nixosModules.default` in a NixOS configuration, or `homeModules.default`
 }
 ```
 
-| Option                    | Description                                                                                                                                                |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `whatsnew.enable`         | Save a manifest in every generation.                                                                                                                       |
-| `whatsnew.flake`          | The flake of the configuration. Only options set in its files are saved.                                                                                   |
-| `whatsnew.packages`       | More packages to report. Installed packages and the `package` option of enabled modules are always included, but a package inside a wrapper can be missed. |
-| `whatsnew.ignoredOptions` | Options to leave out, along with everything below them.                                                                                                    |
-| `whatsnew.package`        | The `whatsnew` command, for use in your own scripts.                                                                                                       |
+| Option                    | Description                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `whatsnew.enable`         | Save a manifest in every generation.                                               |
+| `whatsnew.flake`          | The flake of the configuration. Only options set in its files are saved.           |
+| `whatsnew.packages`       | More packages to report, such as those that a wrapper hides.                       |
+| `whatsnew.ignoredOptions` | Options to leave out, along with everything below them and the packages they hold. |
+| `whatsnew.package`        | The `whatsnew` command, for use in your own scripts.                               |
 
 > [!WARNING]
 > The manifest contains the values of your options and is world-readable in the Nix store, like the rest of the configuration. Don't put secrets in options.
@@ -125,7 +127,12 @@ nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profile
 
 ## Summaries
 
-`whatsnew` can summarize the changelog of each updated package in up to 3 lines. It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
+`whatsnew` can ask a model what the updates change, and shows the answer under each of them:
+
+- **Packages** get 1 to 3 lines from their changelog, or up to 5 when a lot changed.
+- **Flake inputs** get up to 6 lines on what can affect this system. The model gets the versions that changed anywhere in the system, like those `nvd` shows, the names of the modules you use, and what the input says about the update: the new entries in the release notes for nixpkgs, or the titles of the commits for other repositories on GitHub.
+
+It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
 
 | Source               | How to provide it                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -138,7 +145,9 @@ The model is the one set for omp's `smol` role. If none is set, it's Claude Haik
 
 `whatsnew` gives the model the part of the changelog between the two versions. If it can't tell where that is, it sends the whole page, up to 100,000 characters. For a release on GitHub, Forgejo or GitLab, it also reads the list of releases, for the versions in between.
 
-The changelogs are sent to its provider. They are untrusted text, so the model can't run anything.
+All of this is sent to the provider of the model, but not the values of your options. Changelogs and commits are untrusted text, so the model can't run anything.
+
+On pull requests, nothing is built, so the versions are those of everything needed to build the system. Set `GITHUB_TOKEN` to raise GitHub's limit for reading commits.
 
 ## Development
 

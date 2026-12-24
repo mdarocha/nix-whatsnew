@@ -3,6 +3,7 @@
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from whatsnew.manifest import parse_manifest
@@ -15,13 +16,20 @@ LIST_CONFIGURATIONS = """
 outputs: map (kind: { inherit kind; names = builtins.attrNames (outputs.${kind} or { }); })
   [ "nixosConfigurations" "homeConfigurations" ]
 """
-READ_MANIFEST = """
+READ_CONFIGURATION = """
 outputs:
 let
   inherit (builtins.fromJSON %s) kind name;
   config = outputs.${kind}.${name}.config or { };
 in
-if config.whatsnew.enable or false then config.whatsnew.manifest.text else null
+if config.whatsnew.enable or false then
+  {
+    manifest = config.whatsnew.manifest.text;
+    # Fails on an assertion of the configuration.
+    derivation = builtins.tryEval (config.system.build.toplevel or config.home.activationPackage).drvPath;
+  }
+else
+  null
 """
 
 
@@ -53,10 +61,15 @@ def list_configurations(flake):
     return [(group["kind"], name) for group in evaluate(flake, LIST_CONFIGURATIONS) for name in group["names"]]
 
 
-def read_manifest(flake, configuration):
+def read_configuration(flake, configuration):
+    """Returns the manifest and the derivation of a configuration, None where it has none."""
     kind, name = configuration
-    text = evaluate(flake, READ_MANIFEST % nix_string(json.dumps({"kind": kind, "name": name})))
-    return parse_manifest(text) if text else None
+    result = evaluate(flake, READ_CONFIGURATION % nix_string(json.dumps({"kind": kind, "name": name})))
+    if not result:
+        return None, None
+
+    derivation = result["derivation"]
+    return parse_manifest(result["manifest"]), Path(derivation["value"]) if derivation["success"] else None
 
 
 def compare_flake(directory, revision):
@@ -65,12 +78,14 @@ def compare_flake(directory, revision):
     configurations = sorted(set().union(*map(list_configurations, sides)), key=lambda pair: pair[1])
 
     with ThreadPoolExecutor(PARALLEL_EVALUATIONS) as pool:
-        manifests = list(
-            pool.map(lambda job: read_manifest(*job), [(side, pair) for pair in configurations for side in sides])
+        results = list(
+            pool.map(lambda job: read_configuration(*job), [(side, pair) for pair in configurations for side in sides])
         )
 
     comparisons = [
-        Comparison(old, new, name)
-        for (_, name), old, new in zip(configurations, manifests[::2], manifests[1::2], strict=True)
+        Comparison(old, new, name, (old_derivation, new_derivation))
+        for (_, name), (old, old_derivation), (new, new_derivation) in zip(
+            configurations, results[::2], results[1::2], strict=True
+        )
     ]
     return [comparison for comparison in comparisons if comparison.old or comparison.new]

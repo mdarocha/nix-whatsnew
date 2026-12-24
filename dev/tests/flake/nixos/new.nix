@@ -2,7 +2,13 @@
 {
   imports = [ ./cat.nix ];
 
-  cat.sound = "purr";
+  cat = {
+    sound = "purr";
+    toys = [
+      pkgs.figlet
+      { plugin = pkgs.lolcat; }
+    ];
+  };
   networking.hostName = "new";
   environment = {
     etc = {

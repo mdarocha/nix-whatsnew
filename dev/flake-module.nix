@@ -22,7 +22,11 @@
         actionlint.enable = true;
         deadnix.enable = true;
         nixfmt.enable = true;
-        prettier.enable = true;
+        prettier = {
+          enable = true;
+          # Shows the output as it is.
+          excludes = [ "^docs/screenshots/" ];
+        };
         ruff.enable = true;
         ruff-format.enable = true;
         statix.enable = true;

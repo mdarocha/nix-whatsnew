@@ -3,7 +3,7 @@
 from html import escape
 
 from whatsnew.compare import compare
-from whatsnew.report import ADDED, CHANGED, REMOVED
+from whatsnew.report import ADDED, CHANGED, REMOVED, SUMMARY_NOTE, count, format_summary
 
 WIDTH = 120
 CLASSES = {ADDED: "added", REMOVED: "removed", CHANGED: "changed"}
@@ -16,8 +16,9 @@ def link(text, url):
     return f'<a href="{escape(url)}">{escape(text)}</a>'
 
 
-def render_list(items, attributes=""):
-    return "\n".join([f"<ul{attributes}>", *items, "</ul>"])
+def render_summary(lines):
+    items = (format_summary(line, escape, lambda code: f"<code>{escape(code)}</code>") for line in lines)
+    return f'<ul class="summary">{"".join(f"<li>{item}</li>" for item in items)}</ul>'
 
 
 def render_entry(entry):
@@ -32,26 +33,35 @@ def render_entry(entry):
     if entry.lines:
         diff = "\n".join(text.plain for text in entry.lines)
         parts.append(f"<pre>{escape(diff)}</pre>")
+    if entry.summary:
+        parts.append(render_summary(entry.summary))
     return f'<li class="{CLASSES[entry.kind]}">{" ".join(parts)}</li>'
 
 
+def render_list(entries):
+    return "\n".join(["<ul>", *map(render_entry, entries), "</ul>"])
+
+
+def fold(title, entries):
+    return f"<details>\n<summary>{title}</summary>\n{render_list(entries)}\n</details>"
+
+
 def render_section(section):
-    entries = render_list(map(render_entry, section.entries))
-    return f"<details>\n<summary>{escape(section.title)} ({section.count})</summary>\n{entries}\n</details>"
+    title = f"{escape(section.title)} ({section.count})"
+    if not section.summarized:
+        return fold(title, section.entries)
+
+    parts = [f"<h3>{title}</h3>", render_list(section.summarized)]
+    if section.rest:
+        parts.append(fold(f"{count(section.rest)} more", section.rest))
+    return "\n".join(parts)
 
 
-def render_highlight(update, summary):
-    lines = render_list(f"<li>{escape(line)}</li>" for line in summary)
-    versions = escape(f"{update.old} → {update.new}")
-    return f"<li>{link(update.name, update.changelog)} <code>{versions}</code>\n{lines}</li>"
-
-
-def render(comparison, highlights):
-    parts = []
-    if highlights:
-        parts.append(render_list((render_highlight(*pair) for pair in highlights), ' class="highlights"'))
+def render(comparison):
     if comparison.problem:
-        parts.append(f"<p>{escape(comparison.problem)}</p>")
+        parts = [f"<p>{escape(comparison.problem)}</p>"]
     else:
-        parts += map(render_section, compare(comparison, WIDTH))
+        parts = [render_section(section) for section in compare(comparison, WIDTH)]
+    if comparison.has_summaries:
+        parts.insert(0, f'<p class="summary">{SUMMARY_NOTE}</p>')
     return "\n".join(['<div class="whatsnew">', *parts, "</div>"]) + "\n"

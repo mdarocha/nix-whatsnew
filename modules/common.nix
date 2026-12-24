@@ -27,8 +27,8 @@ in
       default = [ ];
       example = literalExpression "[ pkgs.vimPlugins.lazy-nvim ]";
       description = ''
-        Packages to report updates of, besides the installed ones and the
-        `package` options of enabled modules. Useful for what a wrapper hides.
+        Packages to report updates of, besides the installed ones and those in
+        the options of enabled modules. Useful for what a wrapper hides.
       '';
     };
 
@@ -36,7 +36,7 @@ in
       type = types.listOf types.str;
       default = [ ];
       example = [ "virtualisation.vmVariant" ];
-      description = "Options to leave out, along with everything below them.";
+      description = "Options to leave out, along with everything below them and the packages they hold.";
     };
 
     manifest = mkOption {

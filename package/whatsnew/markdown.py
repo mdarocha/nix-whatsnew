@@ -2,12 +2,14 @@ import re
 from urllib.parse import quote
 
 from whatsnew.compare import compare
+from whatsnew.report import SUMMARY_NOTE, count, format_summary
 
 WIDTH = 120
 URL_CHARACTERS = ":/?#@!$&'*+,;=%~"
 
 SPECIAL = re.compile(r"([\\`*_{}\[\]<>#|~])")
 BACKTICKS = re.compile(r"`+")
+BAR = re.compile(r"(?<!\\)\|")
 
 
 def escape(text):
@@ -30,16 +32,45 @@ def code(text):
     return f"{marks}{padding}{text}{padding}{marks}"
 
 
-def render_entry(entry):
+def render_name(entry):
     name = link(escape(entry.name), entry.url) if entry.url else code(entry.name)
-    line = f"- {entry.kind.emoji} {name}"
-    if entry.more:
-        line += f" and {entry.more} more"
+    return f"{name} and {entry.more} more" if entry.more else name
+
+
+def render_details(entry):
+    details = [link(label, url) for label, url in entry.links]
+    if entry.description:
+        details.append(escape(entry.description))
+    return " · ".join(details)
+
+
+def render_summarized(entry):
+    title = f"{entry.kind.emoji} **{render_name(entry)}** {code(entry.detail.plain)}"
+    if details := render_details(entry):
+        title += f" · {details}"
+
+    summary = "\n".join(f"> - {format_summary(line, escape, code)}" for line in entry.summary)
+    return f"{title}\n\n{summary}"
+
+
+def cell(text):
+    # A bar ends the cell, even in code.
+    return BAR.sub(r"\|", text)
+
+
+def render_table(entries):
+    rows = [
+        (entry.kind.emoji, cell(render_name(entry)), cell(code(entry.detail.plain)), render_details(entry))
+        for entry in entries
+    ]
+    header = [("", "Name", "Version", "Details"), ("-",) * 4]
+    return "\n".join(f"| {' | '.join(row)} |" for row in header + rows)
+
+
+def render_item(entry):
+    line = f"- {entry.kind.emoji} {render_name(entry)}"
     if entry.detail:
         line += f" {code(entry.detail.plain)}"
-    line += "".join(f" · {link(label, url)}" for label, url in entry.links)
-    if entry.description:
-        line += f" · {escape(entry.description)}"
     if not entry.lines:
         return line
 
@@ -48,29 +79,31 @@ def render_entry(entry):
     return "\n  ".join([line, f"{marks}diff", *diff.splitlines(), marks])
 
 
+def fold(title, content):
+    return f"<details>\n<summary>{title}</summary>\n\n{content}\n\n</details>"
+
+
 def render_section(section):
-    entries = "\n".join(map(render_entry, section.entries))
-    return f"<details>\n<summary><b>{section.title}</b> ({section.count})</summary>\n\n{entries}\n\n</details>"
+    rest = section.rest
+    entries = render_table(rest) if section.aligned else "\n".join(map(render_item, rest))
+    if not section.summarized:
+        return fold(f"<b>{section.title}</b> ({section.count})", entries)
+
+    parts = [f"#### {section.title} ({section.count})", *map(render_summarized, section.summarized)]
+    if rest:
+        parts.append(fold(f"{count(rest)} more", entries))
+    return "\n\n".join(parts)
 
 
-def render_highlights(highlights):
-    lines = ["**Highlights**\n"]
-    for update, summary in highlights:
-        lines.append(f"- **{link(escape(update.name), update.changelog)}** {code(f'{update.old} → {update.new}')}")
-        lines += [f"  - {escape(line)}" for line in summary]
-    return "\n".join(lines)
-
-
-def render_comparison(comparison, highlights):
+def render_comparison(comparison):
     parts = [f"### {escape(comparison.name)}"] if comparison.name else []
     if comparison.problem:
         return "\n\n".join([*parts, comparison.problem])
-
-    if highlights:
-        parts.append(render_highlights(highlights))
     return "\n\n".join(parts + [render_section(section) for section in compare(comparison, WIDTH)])
 
 
 def render(comparisons):
-    """Renders pairs of a comparison and its highlights."""
-    return "\n\n".join(["## 📋 What's new", *(render_comparison(*pair) for pair in comparisons)]) + "\n"
+    parts = ["## 📋 What's new"]
+    if any(comparison.has_summaries for comparison in comparisons):
+        parts.append(f"> {SUMMARY_NOTE}")
+    return "\n\n".join([*parts, *map(render_comparison, comparisons)]) + "\n"

@@ -1,19 +1,27 @@
 {
-  "bun": [
-    "Security release: updates lsquic, c-ares, SQLite, llhttp and BoringSSL."
-  ],
-  "prek": [
-    "Breaking: naming a hook that doesn't match `--hook-stage` now exits with status 1.",
-    "On Git 2.54 or later, hooks are registered in Git config, per worktree, repository or globally.",
-    "Hooks can be configured in pyproject.toml or Cargo.toml."
-  ],
-  "yt-dlp": [
-    "Fixes YouTube webpage client extraction and Bilibili download errors.",
-    "Warns clearly about gated YouTube videos."
-  ],
-  "tailscale": [
-    "WireGuard handshakes between peers on 1.106 or later include ML-KEM-768, against post-quantum attacks.",
-    "Fixes a node routing connector traffic without enforcing Tailnet Lock signing checks.",
-    "Fixes client logs that could stop uploading after a network outage."
-  ]
+  "inputs": {
+    "nixpkgs": [
+      "`lib.getExe` now needs `meta.mainProgram`, instead of falling back to the package name.",
+      "SQLite updates to 3.54.1 and Mesa to 26.3.2."
+    ]
+  },
+  "packages": {
+    "bun": [
+      "Security release: updates lsquic, c-ares, SQLite, llhttp and BoringSSL."
+    ],
+    "prek": [
+      "Breaking: naming a hook that doesn't match `--hook-stage` now exits with status 1.",
+      "On Git 2.54 or later, hooks are registered in Git config, per worktree, repository or globally.",
+      "Hooks can be configured in pyproject.toml or Cargo.toml."
+    ],
+    "yt-dlp": [
+      "Fixes YouTube webpage client extraction and Bilibili download errors.",
+      "Warns clearly about gated YouTube videos."
+    ],
+    "tailscale": [
+      "WireGuard handshakes between peers on 1.106 or later include ML-KEM-768, against post-quantum attacks.",
+      "Fixes a node routing connector traffic without enforcing Tailnet Lock signing checks.",
+      "Fixes client logs that could stop uploading after a network outage."
+    ]
+  }
 }

@@ -1,14 +1,14 @@
 # Maps the name of every option defined inside the flake to its definitions there.
 {
   lib,
-  flake,
+  root,
+  isInFlake,
   tree,
 }:
 let
   inherit (lib)
     concatLists
     concatMap
-    hasPrefix
     isAttrs
     isDerivation
     isFunction
@@ -18,10 +18,6 @@ let
     mapAttrs
     mapAttrsToList
     ;
-
-  root = "${flake.sourceInfo or flake}/";
-
-  isInFlake = file: hasPrefix root (toString file);
 
   # The flake's own store path changes with every commit.
   stripRoot = builtins.replaceStrings [ root ] [ "" ];

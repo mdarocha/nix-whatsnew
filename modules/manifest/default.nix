@@ -8,7 +8,10 @@
   ignoredOptions,
 }:
 let
-  tree = import ./option-tree.nix { inherit lib ignoredOptions; };
+  root = "${flake.sourceInfo or flake}/";
+  isInFlake = file: lib.hasPrefix root (toString file);
+
+  tree = import ./option-tree.nix { inherit lib ignoredOptions isInFlake; };
 in
 {
   inputs = import ./inputs.nix { inherit lib flake; };
@@ -16,5 +19,12 @@ in
     inherit lib;
     packages = packages ++ tree.enabledPackages options;
   };
-  options = import ./options.nix { inherit lib flake tree; } options;
+  options = import ./options.nix {
+    inherit
+      lib
+      root
+      isInFlake
+      tree
+      ;
+  } options;
 }

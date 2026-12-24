@@ -5,6 +5,20 @@ import sys
 from pathlib import Path
 
 summaries = json.loads(Path(__file__).with_name("summaries.json").read_text())
+request = json.load(sys.stdin)
+
+
+def summarize(kind, updates):
+    return [summaries[kind].get(update["name"], []) for update in updates]
+
+
 print(
-    json.dumps([summaries.get(update["name"], []) for update in json.load(sys.stdin)])
+    json.dumps(
+        {
+            "packages": summarize("packages", request["packages"]),
+            "systems": [
+                summarize("inputs", system["inputs"]) for system in request["systems"]
+            ],
+        }
+    )
 )

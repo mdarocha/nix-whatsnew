@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass, field
 from os.path import commonprefix
+from pathlib import Path
 from typing import NamedTuple
 
 from rich.style import Style
@@ -17,6 +18,10 @@ ADDED = Kind("+", "green", "🟢")
 REMOVED = Kind("-", "red", "🔴")
 CHANGED = Kind("~", "yellow", "🟡")
 
+# Shown in the style of the summaries.
+SUMMARY_NOTE = "Text in this style is written by an AI model from changelogs and version changes. It can be wrong."
+CODE_SPAN = re.compile(r"`([^`]+)`")
+
 
 @dataclass
 class Entry:
@@ -29,6 +34,8 @@ class Entry:
     # How many other options changed in the same way.
     more: int = 0
     lines: list = field(default_factory=list)
+    # What a model says about the change.
+    summary: list = field(default_factory=list)
 
     def title(self):
         title = Text.assemble(
@@ -37,6 +44,16 @@ class Entry:
         if self.more:
             title.append(f" and {self.more} more", "dim")
         return title
+
+
+def format_summary(line, format_text, format_code):
+    """Formats a line in which the model marks code with backticks."""
+    parts = CODE_SPAN.split(line)
+    return "".join(format_code(part) if index % 2 else format_text(part) for index, part in enumerate(parts))
+
+
+def count(entries):
+    return sum(1 + entry.more for entry in entries)
 
 
 @dataclass
@@ -48,7 +65,15 @@ class Section:
 
     @property
     def count(self):
-        return sum(1 + entry.more for entry in self.entries)
+        return count(self.entries)
+
+    @property
+    def summarized(self):
+        return [entry for entry in self.entries if entry.summary]
+
+    @property
+    def rest(self):
+        return [entry for entry in self.entries if not entry.summary]
 
 
 @dataclass
@@ -58,6 +83,15 @@ class Comparison:
     old: dict | None
     new: dict | None
     name: str | None = None
+    # What to read the old and new store paths from, see `list_closure`.
+    closures: tuple[Path | None, Path | None] = (None, None)
+    # Lines by the name of the input or package.
+    input_summaries: dict = field(default_factory=dict)
+    package_summaries: dict = field(default_factory=dict)
+
+    @property
+    def has_summaries(self):
+        return bool(self.input_summaries or self.package_summaries)
 
     @property
     def problem(self):

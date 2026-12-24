@@ -65,11 +65,13 @@ in
 
         # Read up front, since the script may garbage-collect the old generation.
         whatsnew_old="$(cat "${target.old}/whatsnew.json" 2>/dev/null || true)"
+        whatsnew_old_closure="$(nix-store --query --requisites "${target.old}" 2>/dev/null || true)"
 
         ${cfg.apply.script}
 
         # The configuration is already active, so a failure here is not a failed apply.
-        ${lib.getExe cfg.package} <(printf '%s' "$whatsnew_old") "${target.new}" ||
+        ${lib.getExe cfg.package} --old-closure <(printf '%s' "$whatsnew_old_closure") \
+          <(printf '%s' "$whatsnew_old") "${target.new}" ||
           echo "warning: failed to show what changed" >&2
 
         ${cfg.apply.epilogue}

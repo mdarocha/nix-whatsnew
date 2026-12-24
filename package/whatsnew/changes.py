@@ -29,8 +29,14 @@ def input_entry(name, old, new):
     return Entry(change_kind(old, new), name, detail, input_links(old, new), input_repository(new or old))
 
 
-def input_section(old, new):
-    return Section("Flake inputs", changed_entries(old, new, input_entry, lambda a, b: a != b))
+def make_section(title, entries, summaries):
+    for entry in entries:
+        entry.summary = summaries.get(entry.name, [])
+    return Section(title, entries)
+
+
+def input_section(old, new, summaries):
+    return make_section("Flake inputs", changed_entries(old, new, input_entry, lambda a, b: a != b), summaries)
 
 
 def package_entry(name, old, new):
@@ -54,5 +60,5 @@ def package_changed(old, new):
     return bool(old["rev"] and new["rev"] and old["rev"] != new["rev"])
 
 
-def package_section(old, new):
-    return Section("Packages", changed_entries(old, new, package_entry, package_changed))
+def package_section(old, new, summaries):
+    return make_section("Packages", changed_entries(old, new, package_entry, package_changed), summaries)

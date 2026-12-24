@@ -1,8 +1,7 @@
 from conftest import make_package
 
 from whatsnew.html import render
-from whatsnew.report import Comparison
-from whatsnew.summaries import Update
+from whatsnew.report import SUMMARY_NOTE, Comparison
 
 
 def manifest(version, homepage, sound):
@@ -16,18 +15,16 @@ def manifest(version, homepage, sound):
 def test_report():
     old = manifest("1.0", "https://example.org", "meow")
     new = manifest("2.0", "https://example.org", "purr")
-    update = Update("cat", "1.0", "2.0", "https://example.org/log")
+    comparison = Comparison(old, new, package_summaries={"cat": ["`<purrs>` <b>now</b>."]})
 
-    assert render(Comparison(old, new), [(update, ["Purrs <b>now</b>."])]) == (
+    assert render(comparison) == (
         '<div class="whatsnew">\n'
-        '<ul class="highlights">\n'
-        '<li><a href="https://example.org/log">cat</a> <code>1.0 → 2.0</code>\n'
-        "<ul>\n<li>Purrs &lt;b&gt;now&lt;/b&gt;.</li>\n</ul></li>\n"
-        "</ul>\n"
-        "<details>\n<summary>Packages (1)</summary>\n<ul>\n"
+        f'<p class="summary">{SUMMARY_NOTE}</p>\n'
+        "<h3>Packages (1)</h3>\n<ul>\n"
         '<li class="changed"><a href="https://example.org">cat</a> <code>1.0 → 2.0</code>'
-        ' <a href="https://example.org/log">changelog</a></li>\n'
-        "</ul>\n</details>\n"
+        ' <a href="https://example.org/log">changelog</a>'
+        ' <ul class="summary"><li><code>&lt;purrs&gt;</code> &lt;b&gt;now&lt;/b&gt;.</li></ul></li>\n'
+        "</ul>\n"
         "<details>\n<summary>Options (1)</summary>\n<ul>\n"
         '<li class="changed">cat.sound <code>meow → purr</code></li>\n'
         "</ul>\n</details>\n"
@@ -36,13 +33,13 @@ def test_report():
 
 
 def test_nothing_to_compare():
-    assert "built without whatsnew" in render(Comparison(None, manifest("1.0", None, "meow")), [])
+    assert "built without whatsnew" in render(Comparison(None, manifest("1.0", None, "meow")))
 
 
 def test_only_web_links():
     old = manifest("1.0", "javascript:alert(1)", "meow")
     new = manifest("2.0", "javascript:alert(1)", "<script>")
-    page = render(Comparison(old, new), [])
+    page = render(Comparison(old, new))
     assert "javascript:" not in page
     assert "<script>" not in page
 

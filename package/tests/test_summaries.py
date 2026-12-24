@@ -1,24 +1,80 @@
+import os
+
 import pytest
-from conftest import make_package
+from conftest import make_input, make_package
 
 CHANGELOG = "https://example.org/changelog"
+OLD_REV, NEW_REV = "a" * 40, "b" * 40
 
 
 def packages(version, changelog=CHANGELOG):
     return {"packages": {"cat": make_package(version, changelog=changelog)}}
 
 
-def test_summary_is_printed_after_the_changes(whatsnew, summarizer):
-    summarizer.answer([["Purrs now."]])
+def about_packages(*summaries):
+    return {"packages": list(summaries), "systems": []}
 
-    output = whatsnew(packages("1.0"), packages("2.0"))
 
-    assert output.index("Packages (1)") < output.index("Highlights (1)") < output.index("Purrs now.")
-    assert summarizer.updates == [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}]
+def inputs(rev):
+    return {"inputs": {"cats": make_input(rev)}, "options": {"cat.food.bowls": [1], "cat.food.kind": ["fish"]}}
+
+
+@pytest.fixture
+def closures(tmp_path, monkeypatch):
+    """Writes a list of store paths for each generation, and returns the flags that pass on the old one."""
+
+    def write(old, new):
+        for name, paths in (("old", old), ("new", new)):
+            listing = tmp_path / f"{name}.closure"
+            listing.write_text("".join(f"/nix/store/{'0' * 32}-{path}\n" for path in paths))
+        nix_store = tmp_path / "bin" / "nix-store"
+        nix_store.parent.mkdir()
+        nix_store.write_text(f'#!/bin/sh\ncat "{tmp_path}/new.closure"\n')
+        nix_store.chmod(0o755)
+        monkeypatch.setenv("PATH", str(nix_store.parent), prepend=os.pathsep)
+        return ["--old-closure", str(tmp_path / "old.closure")]
+
+    return write
+
+
+def test_summary_is_under_its_update(whatsnew, summarizer):
+    summarizer.answer(about_packages(["Purrs now."]))
+    dog = {"dog": make_package("1.0")}
+
+    output = whatsnew(packages("1.0"), {"packages": {**packages("2.0")["packages"], **dog}})
+
+    assert output.index("cat  1.0 → 2.0") < output.index("│ • Purrs now.") < output.index("+ dog")
+    assert "written by an AI model" in output
+    assert summarizer.request == {
+        "packages": [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}],
+        "systems": [],
+    }
+
+
+def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarizer, closures):
+    flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "bash-5.3"], ["glibc-2.44-79", "bash-5.3", "purr-1.0"])
+    summarizer.answer({"packages": [], "systems": [[["glibc 2.44-79."]]]})
+
+    output = whatsnew(inputs(OLD_REV), inputs(NEW_REV), *flags)
+
+    assert output.index("~ cats") < output.index("│ • glibc 2.44-79.")
+    assert summarizer.request["systems"] == [
+        {
+            "inputs": [{"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}],
+            "packages": ["glibc: 2.44-57 → 2.44-79", "purr: none → 1.0"],
+            "modules": ["cat.food"],
+        }
+    ]
+
+
+def test_input_is_summarized_without_the_closures(whatsnew, summarizer):
+    summarizer.answer({"packages": [], "systems": [[["New toys."]]]})
+    assert "│ • New toys." in whatsnew(inputs(OLD_REV), inputs(NEW_REV))
+    assert summarizer.request["systems"][0]["packages"] == []
 
 
 def test_escape_sequences_are_dropped(whatsnew, summarizer):
-    summarizer.answer([["\x1b]0;evil\x07fine"]])
+    summarizer.answer(about_packages(["\x1b]0;evil\x07fine"]))
     output = whatsnew(packages("1.0"), packages("2.0"))
     assert "\x1b" not in output
     assert "fine" in output
@@ -31,7 +87,7 @@ def test_failure_is_reported(whatsnew, summarizer):
 
 def test_nothing_is_said_without_a_model(whatsnew):
     output = whatsnew(packages("1.0"), packages("2.0"))
-    assert "Highlights" not in output
+    assert "│" not in output
     assert "summarized" not in output
 
 
@@ -39,4 +95,4 @@ def test_nothing_is_said_without_a_model(whatsnew):
 def test_summaries_are_skipped(whatsnew, summarizer, flags, changelog):
     output = whatsnew(packages("1.0", changelog), packages("2.0", changelog), *flags)
     assert "Packages (1)" in output
-    assert summarizer.updates is None
+    assert summarizer.request is None
