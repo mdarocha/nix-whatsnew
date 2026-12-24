@@ -9,6 +9,10 @@ const PACKAGES_PER_PROMPT = 8;
 const PARALLEL_PROMPTS = 6;
 const MAX_LINES = 3;
 
+function firstLine(error: unknown): string {
+  return String(error).split("\n", 1).join();
+}
+
 async function summarizeBatch(
   batch: [number, Update][],
   summarize: Summarize,
@@ -52,8 +56,9 @@ async function summarizeUpdates(
       try {
         await summarizeBatch(batch, summarize, summaries);
       } catch (error) {
-        const [reason] = String(error).split("\n");
-        console.error(`warning: some updates were not summarized: ${reason}`);
+        console.error(
+          `warning: some updates were not summarized: ${firstLine(error)}`,
+        );
       }
     }
   };
@@ -61,8 +66,17 @@ async function summarizeUpdates(
   return summaries;
 }
 
+async function openModelOrExit(): Promise<Summarize | undefined> {
+  try {
+    return await openModel();
+  } catch (error) {
+    console.error(`warning: could not log in to a model: ${firstLine(error)}`);
+    process.exit(1);
+  }
+}
+
 const updates: Update[] = await Bun.stdin.json();
-const summarize = await openModel();
+const summarize = await openModelOrExit();
 await Bun.write(
   Bun.stdout,
   JSON.stringify(summarize ? await summarizeUpdates(updates, summarize) : null),

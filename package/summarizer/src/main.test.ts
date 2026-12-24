@@ -60,6 +60,7 @@ beforeAll(() => {
         new Response("<h2>2.0</h2><p>New purr.</p><h2>1.0</h2>First.", {
           headers: { "content-type": "text/html" },
         }),
+      "/v1/snapshot": () => new Response("denied", { status: 403 }),
       "/v1/chat/completions": async (request) => {
         requests.push((await request.json()) as ChatRequest);
         return complete();
@@ -98,18 +99,22 @@ async function logIn(): Promise<void> {
   );
 }
 
-async function summarize(...pages: string[]): Promise<unknown> {
+function start(pages: string[], env: Record<string, string> = {}) {
   const updates = pages.map((page) => ({
     name: "cat",
     old: "1.0",
     new: "2.0",
     changelog: `${server.url}${page}`,
   }));
-  const program = Bun.spawn([process.execPath, PROGRAM], {
-    env: { HOME: home, PATH: process.env.PATH },
+  return Bun.spawn([process.execPath, PROGRAM], {
+    env: { HOME: home, PATH: process.env.PATH, ...env },
     stdin: new Blob([JSON.stringify(updates)]),
+    stderr: "pipe",
   });
-  return JSON.parse(await program.stdout.text());
+}
+
+async function summarize(...pages: string[]): Promise<unknown> {
+  return JSON.parse(await start(pages).stdout.text());
 }
 
 test("asks the smol model of omp about the part between the versions", async () => {
@@ -147,4 +152,14 @@ test("a malformed answer is no summary", async () => {
 test("does nothing without omp's settings", async () => {
   expect(await summarize("changelog")).toBeNull();
   expect(await exists(join(home, ".omp"))).toBeFalse();
+});
+
+test("a broker that refuses the login is reported on one line", async () => {
+  const program = start(["changelog"], {
+    OMP_AUTH_BROKER_URL: server.url.origin,
+    OMP_AUTH_BROKER_TOKEN: "unused",
+  });
+  const errors = await program.stderr.text();
+  expect(await program.exited).toBe(1);
+  expect(errors).toMatch(/^warning: could not log in to a model: .*403.*\n$/);
 });
