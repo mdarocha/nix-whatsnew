@@ -66,6 +66,18 @@ let
     };
   };
 
+  reportShell = devshell.mkShell {
+    imports = [ ../../modules/devshell.nix ];
+    whatsnew = {
+      package = pkgs.writeShellScriptBin "whatsnew" ''echo "whatsnew $*"'';
+      apply = {
+        enable = true;
+        target = "nixos";
+        script = ''echo "activated"'';
+      };
+    };
+  };
+
   # `present` lines start with the marker for the kind of change.
   expect =
     { present, absent }:
@@ -127,4 +139,11 @@ in
           ];
         }}
       '';
+
+  apply-in-github-actions = pkgs.runCommand "whatsnew-apply-in-github-actions" { } ''
+    export GITHUB_ACTIONS=true PRJ_ROOT=/flake
+    ${reportShell}/bin/apply --base main > output
+    diff output <(echo "whatsnew --flake /flake --base main")
+    touch $out
+  '';
 }

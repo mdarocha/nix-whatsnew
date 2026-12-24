@@ -13,6 +13,7 @@ import { join } from "node:path";
 const PROGRAM = process.env.SUMMARIZER ?? join(import.meta.dir, "main.ts");
 
 interface ChatRequest {
+  reasoning_effort?: string;
   messages: { role: string; content: unknown }[];
   model: string;
   tools: unknown[];
@@ -60,6 +61,10 @@ beforeAll(() => {
         new Response("<h2>2.0</h2><p>New purr.</p><h2>1.0</h2>First.", {
           headers: { "content-type": "text/html" },
         }),
+      "/releases/tag/2.0": () => new Response("# 2.0\nNew purr."),
+      "/releases": () =>
+        new Response("[2.0]\nNew purr.\n[1.5]\nNew meow.\n[1.0]\nFirst."),
+      "/long": () => new Response(`# 2.0\n${"Purr. ".repeat(15_000)}`),
       "/v1/snapshot": () => new Response("denied", { status: 403 }),
       "/v1/chat/completions": async (request) => {
         requests.push((await request.json()) as ChatRequest);
@@ -80,23 +85,23 @@ beforeEach(async () => {
 
 afterEach(() => rm(home, { recursive: true }));
 
-async function logIn(): Promise<void> {
+async function logIn({
+  models = [{ id: "tabby" }] as object[],
+  config = { modelRoles: { smol: "cat/tabby" } } as object,
+} = {}): Promise<void> {
   const agent = join(home, ".omp", "agent");
   await mkdir(agent, { recursive: true });
   const cat = {
     baseUrl: `${server.url}v1`,
     apiKey: "secret",
     api: "openai-completions",
-    models: [{ id: "tabby" }],
+    models,
   };
   await Bun.write(
     join(agent, "models.yml"),
     JSON.stringify({ providers: { cat } }),
   );
-  await Bun.write(
-    join(agent, "config.yml"),
-    JSON.stringify({ modelRoles: { smol: "cat/tabby" } }),
-  );
+  await Bun.write(join(agent, "config.yml"), JSON.stringify(config));
 }
 
 function start(pages: string[], env: Record<string, string> = {}) {
@@ -135,6 +140,34 @@ test("asks the smol model of omp about the part between the versions", async () 
       changelog: "## 2.0\n\nNew purr.\n\n",
     },
   ]);
+});
+
+test("uses Haiku with medium effort unless omp has another smol model", async () => {
+  await logIn({
+    models: [{ id: "tabby" }, { id: "claude-haiku-5-5", reasoning: true }],
+    config: {},
+  });
+  await summarize("changelog");
+  expect(requests[0]).toMatchObject({
+    model: "claude-haiku-5-5",
+    reasoning_effort: "medium",
+  });
+});
+
+test("the page of a release is read with the ones before it", async () => {
+  await logIn();
+  await summarize("releases/tag/2.0");
+  const [{ changelog }] = JSON.parse(
+    String(requests[0]!.messages.at(-1)!.content),
+  );
+  expect(changelog).toContain("New meow.");
+  expect(changelog).not.toContain("First.");
+});
+
+test("long changelogs are sent separately", async () => {
+  await logIn();
+  await summarize("long", "long");
+  expect(requests).toHaveLength(2);
 });
 
 test("answers about other packages are ignored", async () => {

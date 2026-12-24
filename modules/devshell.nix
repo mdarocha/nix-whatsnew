@@ -23,7 +23,7 @@ in
   imports = [ ./package.nix ];
 
   options.whatsnew.apply = {
-    enable = lib.mkEnableOption "the `apply` command, which activates the flake and shows what changed";
+    enable = lib.mkEnableOption "the `apply` command, which activates the flake and shows what changed. In GitHub Actions, it only reports what changed";
 
     target = mkOption {
       type = types.enum (lib.attrNames targets);
@@ -58,6 +58,11 @@ in
       name = "apply";
       inherit (cfg.apply) help;
       command = ''
+        # A runner has nothing to activate, and may run the code of a pull request.
+        if [ "''${GITHUB_ACTIONS:-}" = true ]; then
+          exec ${lib.getExe cfg.package} --flake "$PRJ_ROOT" "$@"
+        fi
+
         # Read up front, since the script may garbage-collect the old generation.
         whatsnew_old="$(cat "${target.old}/whatsnew.json" 2>/dev/null || true)"
 

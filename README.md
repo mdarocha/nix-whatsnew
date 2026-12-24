@@ -85,9 +85,7 @@ devshells.default = {
 
 ### 3. Report on pull requests
 
-Run in a flake without arguments, `whatsnew` compares every configuration that has it enabled with an older revision. It only evaluates them, so nothing is built.
-
-In GitHub Actions, it compares with the target branch, writes the report to the job summary, and posts it as a comment on the pull request. Later runs update the comment.
+In GitHub Actions, `apply` doesn't activate anything. It compares every configuration that has `whatsnew` enabled with the target branch, writes the report to the job summary, and posts it as a comment on the pull request. Later runs update the comment. It only evaluates the configurations, so nothing is built.
 
 ```yaml
 on: pull_request
@@ -104,14 +102,16 @@ jobs:
         with:
           fetch-depth: 2 # the merge commit and the target branch
       - uses: cachix/install-nix-action@v32
-      - run: nix run github:mdarocha/nix-whatsnew
+      - run: nix develop --command apply
         env:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
+This uses the version of `whatsnew` in your `flake.lock`. Without the devshell module, run `nix run github:mdarocha/nix-whatsnew` instead.
+
 To get [summaries](#summaries) too, set the variables of an auth broker.
 
-Outside GitHub Actions, it compares your working tree with the last commit, or with `--base <revision>`.
+Outside GitHub Actions, `whatsnew` without arguments compares your working tree with the last commit, or with `--base <revision>`.
 
 ### Without devshell
 
@@ -132,7 +132,11 @@ nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profile
 
 Without either, the report has no summaries. `--no-summary` turns them off.
 
-The model is the one set for omp's `smol` role, or omp's default for it. The changelogs are sent to its provider. They are untrusted text, so the model can't run anything.
+The model is the one set for omp's `smol` role. If none is set, it's Claude Haiku 5.5 with medium effort, or a similar model if your provider doesn't have it.
+
+`whatsnew` gives the model the part of the changelog between the two versions. If it can't tell where that is, it sends the whole page, up to 100,000 characters. For a release on GitHub, Forgejo or GitLab, it also reads the list of releases, for the versions in between.
+
+The changelogs are sent to its provider. They are untrusted text, so the model can't run anything.
 
 ## Development
 
