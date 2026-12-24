@@ -13,13 +13,11 @@ Shows what changed in a NixOS or Home Manager configuration, after you apply it 
 
 </details>
 
-Both images show the output of `whatsnew` for the [example data](docs/example). Claude wrote the summaries in them from the real changelogs, in place of omp's model. The [report for GitHub](docs/screenshots/github.md) shows the same NixOS example.
+The images show the output for the [example data](docs/example). In a pull request, the NixOS example [looks like this](docs/screenshots/github.md).
 
 ## How it works
 
 The NixOS or Home Manager module saves a manifest, `whatsnew.json`, in every generation. `whatsnew` compares the manifests of two generations, so it doesn't evaluate or build either of them.
-
-If you use [omp](https://github.com/can1357/oh-my-pi), its `smol` model summarizes the changelog of each updated package in up to 3 lines. This sends the changelogs to your model provider. `whatsnew` contains the parts of omp's SDK it needs, about 170 MB. It reads the login and settings from omp's directory in your home, or gets the login from the auth broker in `OMP_AUTH_BROKER_URL`. The `omp` command doesn't have to be installed. Because changelogs are untrusted text, the model can't run anything.
 
 ## Setup
 
@@ -111,7 +109,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-For summaries, also set `OMP_AUTH_BROKER_URL` and `OMP_AUTH_BROKER_TOKEN`.
+To get [summaries](#summaries) too, set the variables of an auth broker.
 
 Outside GitHub Actions, it compares your working tree with the last commit, or with `--base <revision>`.
 
@@ -123,7 +121,18 @@ Compare any two generations that have a manifest:
 nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profiles/system
 ```
 
-`--no-summary` skips the summaries.
+## Summaries
+
+`whatsnew` can summarize the changelog of each updated package in up to 3 lines. It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
+
+| Source               | How to provide it                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| omp's home directory | Log in with omp once. `whatsnew` reads the login and settings from `~/.omp/agent`, or from `PI_CODING_AGENT_DIR` if set. |
+| An omp auth broker   | Set `OMP_AUTH_BROKER_URL` and `OMP_AUTH_BROKER_TOKEN`. Useful in CI, where there is no omp directory.                    |
+
+Without either, the report has no summaries. `--no-summary` turns them off.
+
+The model is the one set for omp's `smol` role, or omp's default for it. The changelogs are sent to its provider. They are untrusted text, so the model can't run anything.
 
 ## Development
 
