@@ -18,4 +18,8 @@ def load_manifest(path):
         return None
 
     text = path.read_text()
-    return json.loads(STORE_PATH.sub(r"<\1>", text)) if text else None
+    return parse_manifest(text) if text else None
+
+
+def parse_manifest(text):
+    return json.loads(STORE_PATH.sub(r"<\1>", text))

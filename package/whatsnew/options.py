@@ -5,9 +5,10 @@ from collections import defaultdict
 
 from rich.text import Text
 
-from whatsnew.terminal import ADDED, CHANGED, change_kind, console, print_title
+from whatsnew.report import ADDED, CHANGED, Entry, Section, change_kind
 
 MAX_DIFF_LINES = 8
+MIN_TEXT_WIDTH = 20
 
 # A file inside the flake, serialized with a hash of its contents.
 REPO_FILE = re.compile(r"(.+) \([0-9a-z]{8}\)")
@@ -42,9 +43,9 @@ def summarize(value):
     return f"{first} … ({len(rest) + 1} lines)" if rest else first
 
 
-def fit(text, indent):
+def fit(text, width):
     line = Text(text)
-    line.truncate(max(console.width - indent, 20), overflow="ellipsis")
+    line.truncate(max(width, MIN_TEXT_WIDTH), overflow="ellipsis")
     return line
 
 
@@ -77,34 +78,33 @@ def describe_change(old, new, width):
     return Text.assemble((f"+{added}", "green"), " ", (f"-{len(lines) - added}", "red"), " lines")
 
 
-def print_option(kind, names, old, new):
-    marker, color = kind
-    header = Text.assemble("  ", (marker, f"bold {color}"), " ", (names[0], "bold"))
-    if len(names) > 1:
-        header.append(f" and {len(names) - 1} more", "dim")
-    header.append("  ")
+def diff(old, new, width):
+    lines = diff_lines(old, new)
+    shown = []
+    for line in lines[:MAX_DIFF_LINES]:
+        text = fit(f"{line[0]} {line[1:]}", width)
+        text.stylize("green" if line.startswith("+") else "red")
+        shown.append(text)
+
+    if len(lines) > MAX_DIFF_LINES:
+        shown.append(Text(f"… {len(lines) - MAX_DIFF_LINES} more", "dim"))
+    return shown
+
+
+def option_entry(kind, names, old, new, width):
+    entry = Entry(kind, names[0], more=len(names) - 1)
+    available = width - entry.title().cell_len
 
     if kind is not CHANGED:
-        header.append_text(fit(summarize(new if kind is ADDED else old), header.cell_len))
-        console.print(header, soft_wrap=True)
-        return
-
-    description = describe_change(old, new, console.width - header.cell_len)
-    if description:
-        console.print(Text.assemble(header, description), soft_wrap=True)
-        return
-
-    console.print(header, soft_wrap=True)
-    lines = diff_lines(old, new)
-    for line in lines[:MAX_DIFF_LINES]:
-        text = fit(f"{line[0]} {line[1:]}", 6)
-        text.stylize("green" if line.startswith("+") else "red")
-        console.print(Text.assemble("      ", text), soft_wrap=True)
-    if len(lines) > MAX_DIFF_LINES:
-        console.print(Text(f"      … {len(lines) - MAX_DIFF_LINES} more", "dim"))
+        entry.detail = fit(summarize(new if kind is ADDED else old), available)
+    elif description := describe_change(old, new, available):
+        entry.detail = description
+    else:
+        entry.lines = diff(old, new, width)
+    return entry
 
 
-def print_options(old_options, new_options):
+def option_section(old_options, new_options, width):
     # One edited file often reaches several options, such as a skill linked into every agent.
     groups = defaultdict(list)
 
@@ -119,10 +119,8 @@ def print_options(old_options, new_options):
         shared = kind is CHANGED and REPO_FILE.fullmatch(show(new))
         groups[(show(old), show(new)) if shared else name].append((kind, name, old, new))
 
-    if not groups:
-        return
-
-    print_title("Options", sum(map(len, groups.values())))
+    entries = []
     for group in groups.values():
         kind, _, old, new = group[0]
-        print_option(kind, [name for _, name, _, _ in group], old, new)
+        entries.append(option_entry(kind, [name for _, name, _, _ in group], old, new, width))
+    return Section("Options", entries, aligned=False)

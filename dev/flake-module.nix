@@ -37,6 +37,8 @@
               python.pytest
               python.rich
             ]))
+            pkgs.bun
+            pkgs.nodejs
             pkgs.ruff
             config.pre-commit.settings.package
           ];
@@ -48,7 +50,7 @@
             help = "Rebuild the screenshots in the README";
             command = ''
               screenshots=$(nix build --no-link --print-out-paths "$PRJ_ROOT#screenshots")
-              install -m 644 "$screenshots"/*.png "$PRJ_ROOT/docs/screenshots/"
+              install -m 644 "$screenshots"/* "$PRJ_ROOT/docs/screenshots/"
             '';
           }
         ];

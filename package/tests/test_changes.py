@@ -1,8 +1,6 @@
 import pytest
 from conftest import make_input, make_package
 
-pytestmark = pytest.mark.usefixtures("without_omp")
-
 OLD_REV, NEW_REV = "a" * 40, "b" * 40
 
 

@@ -1,4 +1,4 @@
-# Runs `whatsnew` on the example manifests and draws what it printed.
+# Runs `whatsnew` on the example manifests and draws what it printed, and saves its report for GitHub.
 {
   fira-code,
   noto-fonts-color-emoji,
@@ -6,6 +6,7 @@
   resvg,
   runCommand,
   whatsnew,
+  writeShellScript,
 }:
 runCommand "whatsnew-screenshots"
   {
@@ -16,6 +17,7 @@ runCommand "whatsnew-screenshots"
     ];
     env = {
       EXAMPLE = "${./example}";
+      WHATSNEW_SUMMARIZER = writeShellScript "summarizer" "exec python3 ${./example}/summarizer.py";
       FORCE_COLOR = "1";
       TTY_INTERACTIVE = "0";
     };
@@ -31,7 +33,10 @@ runCommand "whatsnew-screenshots"
         image.svg "$out/$1.png"
     }
 
-    export PATH=$EXAMPLE:$PATH
     whatsnew "$EXAMPLE"/home-manager/{old,new}.json | draw home-manager
     whatsnew "$EXAMPLE"/nixos/{old,new}.json | draw nixos
+
+    echo '{}' > event.json
+    GITHUB_ACTIONS=true GITHUB_EVENT_PATH=event.json GITHUB_STEP_SUMMARY=$out/github.md \
+      whatsnew "$EXAMPLE"/nixos/{old,new}.json
   ''

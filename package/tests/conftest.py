@@ -1,17 +1,14 @@
 import json
-import os
 
 import pytest
 
 from whatsnew import cli
+from whatsnew.summaries import SUMMARIZER
 
-FAKE_OMP = """\
+FAKE_SUMMARIZER = """\
 #!/bin/sh
-case "$1" in
-  models) cat "$OMP_ANSWERS/models" ;;
-  read) printf '%s\\n' "$2" >> "$OMP_ANSWERS/reads"; cat "$OMP_ANSWERS/page" ;;
-  *) printf '%s\\n' "$@" > "$OMP_ANSWERS/arguments"; cat > "$OMP_ANSWERS/prompt"; cat "$OMP_ANSWERS/summary" ;;
-esac
+cat > "$0.updates"
+cat "$0.answer"
 """
 
 
@@ -46,23 +43,31 @@ def whatsnew(tmp_path, monkeypatch, capsys):
     return run
 
 
-@pytest.fixture
-def without_omp(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda _: None)
+class Summarizer:
+    """Stands in for the program that asks omp's model."""
+
+    def __init__(self, path):
+        self.path = path
+        self.answer(None)
+
+    def answer(self, summaries):
+        self.path.with_suffix(".answer").write_text(json.dumps(summaries))
+
+    @property
+    def updates(self):
+        updates = self.path.with_suffix(".updates")
+        return json.loads(updates.read_text()) if updates.exists() else None
 
 
-@pytest.fixture
-def omp(tmp_path, monkeypatch):
-    """Puts a fake omp on PATH that answers with the files in the returned directory."""
-    binary = tmp_path / "bin" / "omp"
-    binary.parent.mkdir()
-    binary.write_text(FAKE_OMP)
-    binary.chmod(0o755)
+@pytest.fixture(autouse=True)
+def summarizer(tmp_path, monkeypatch):
+    path = tmp_path / "summarizer"
+    path.write_text(FAKE_SUMMARIZER)
+    path.chmod(0o755)
+    monkeypatch.setenv(SUMMARIZER, str(path))
+    return Summarizer(path)
 
-    answers = tmp_path / "answers"
-    answers.mkdir()
-    (answers / "models").write_text('{"models": [{"id": "any"}]}')
 
-    monkeypatch.setenv("PATH", f"{binary.parent}:{os.environ['PATH']}")
-    monkeypatch.setenv("OMP_ANSWERS", str(answers))
-    return answers
+@pytest.fixture(autouse=True)
+def outside_github(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)

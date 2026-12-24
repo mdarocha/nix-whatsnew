@@ -1,6 +1,6 @@
 {
   lib,
-  coreutils,
+  callPackage,
   python3Packages,
 }:
 
@@ -22,12 +22,10 @@ python3Packages.buildPythonApplication {
   dependencies = [ python3Packages.rich ];
   nativeCheckInputs = [ python3Packages.pytestCheckHook ];
 
-  # `timeout` limits how long omp runs.
   makeWrapperArgs = [
-    "--suffix"
-    "PATH"
-    ":"
-    (lib.makeBinPath [ coreutils ])
+    "--set-default"
+    "WHATSNEW_SUMMARIZER"
+    (lib.getExe (callPackage ./summarizer { }))
   ];
 
   meta = {

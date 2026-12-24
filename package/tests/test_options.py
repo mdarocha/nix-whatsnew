@@ -1,8 +1,3 @@
-import pytest
-
-pytestmark = pytest.mark.usefixtures("without_omp")
-
-
 def options(**values):
     return {"options": {name.replace("__", "."): definitions for name, definitions in values.items()}}
 

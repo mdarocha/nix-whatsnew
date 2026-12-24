@@ -2,7 +2,7 @@
 
 # nix-whatsnew
 
-Shows what changed after you apply a NixOS or Home Manager configuration: flake inputs, package versions and the options you set, with links to changelogs and diffs.
+Shows what changed in a NixOS or Home Manager configuration, after you apply it or in a pull request: flake inputs, package versions and the options you set, with links to changelogs and diffs.
 
 ![Changes in a Home Manager configuration, with summaries of the package updates](docs/screenshots/home-manager.png)
 
@@ -13,13 +13,13 @@ Shows what changed after you apply a NixOS or Home Manager configuration: flake 
 
 </details>
 
-Both images show the output of `whatsnew` for the [example data](docs/example). Claude wrote the summaries in them from the real changelogs, in place of omp.
+Both images show the output of `whatsnew` for the [example data](docs/example). Claude wrote the summaries in them from the real changelogs, in place of omp's model. The [report for GitHub](docs/screenshots/github.md) shows the same NixOS example.
 
 ## How it works
 
 The NixOS or Home Manager module saves a manifest, `whatsnew.json`, in every generation. `whatsnew` compares the manifests of two generations, so it doesn't evaluate or build either of them.
 
-If [omp](https://github.com/can1357/oh-my-pi) is installed and logged in, its `smol` model summarizes the changelog of each updated package in up to 3 lines. This sends the changelogs to your model provider. The model gets no tools, because changelogs are untrusted text.
+If you use [omp](https://github.com/can1357/oh-my-pi), its `smol` model summarizes the changelog of each updated package in up to 3 lines. This sends the changelogs to your model provider. `whatsnew` contains the parts of omp's SDK it needs, about 170 MB. It reads the login and settings from omp's directory in your home, or gets the login from the auth broker in `OMP_AUTH_BROKER_URL`. The `omp` command doesn't have to be installed. Because changelogs are untrusted text, the model can't run anything.
 
 ## Setup
 
@@ -85,6 +85,36 @@ devshells.default = {
 
 `apply` compares with the running system on NixOS, so it also shows changes that were still waiting for a reboot.
 
+### 3. Report on pull requests
+
+Run in a flake without arguments, `whatsnew` compares every configuration that has it enabled with an older revision. It only evaluates them, so nothing is built.
+
+In GitHub Actions, it compares with the target branch, writes the report to the job summary, and posts it as a comment on the pull request. Later runs update the comment.
+
+```yaml
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  whatsnew:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the merge commit and the target branch
+      - uses: cachix/install-nix-action@v32
+      - run: nix run github:mdarocha/nix-whatsnew
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+For summaries, also set `OMP_AUTH_BROKER_URL` and `OMP_AUTH_BROKER_TOKEN`.
+
+Outside GitHub Actions, it compares your working tree with the last commit, or with `--base <revision>`.
+
 ### Without devshell
 
 Compare any two generations that have a manifest:
@@ -93,11 +123,11 @@ Compare any two generations that have a manifest:
 nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profiles/system
 ```
 
-`--no-summary` skips omp.
+`--no-summary` skips the summaries.
 
 ## Development
 
-`nix develop` opens a shell with the tools and Git hooks. `nix flake check` runs the linters and the unit tests, then builds NixOS and Home Manager generations from [`dev/tests`](dev/tests) and compares them. `update-screenshots` redraws the images above.
+`nix develop` opens a shell with the tools and Git hooks. `nix flake check` runs the linters and the unit tests, and builds NixOS and Home Manager generations from [`dev/tests`](dev/tests) and compares them. `update-screenshots` redraws the images above.
 
 The inputs used only for development are in [`dev/flake.nix`](dev/flake.nix), so they don't end up in your lock file.
 
