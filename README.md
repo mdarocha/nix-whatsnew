@@ -1,1 +1,106 @@
+> ⚠️ **100% vibecoded codebase**
+
 # nix-whatsnew
+
+Shows what changed after you apply a NixOS or Home Manager configuration: flake inputs, package versions and the options you set, with links to changelogs and diffs.
+
+![Changes in a Home Manager configuration, with summaries of the package updates](docs/screenshots/home-manager.png)
+
+<details>
+<summary>NixOS example</summary>
+
+![Changes in a NixOS configuration, with a summary of the Tailscale update](docs/screenshots/nixos.png)
+
+</details>
+
+Both images show the output of `whatsnew` for the [example data](docs/example). Claude wrote the summaries in them from the real changelogs, in place of omp.
+
+## How it works
+
+The NixOS or Home Manager module saves a manifest, `whatsnew.json`, in every generation. `whatsnew` compares the manifests of two generations, so it doesn't evaluate or build either of them.
+
+If [omp](https://github.com/can1357/oh-my-pi) is installed and logged in, its `smol` model summarizes the changelog of each updated package in up to 3 lines. This sends the changelogs to your model provider. The model gets no tools, because changelogs are untrusted text.
+
+## Setup
+
+Add the input:
+
+```nix
+inputs.nix-whatsnew = {
+  url = "github:mdarocha/nix-whatsnew";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+### 1. Save the manifest
+
+Import `nixosModules.default` in a NixOS configuration, or `homeModules.default` in a Home Manager one:
+
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.nix-whatsnew.nixosModules.default ];
+
+  whatsnew = {
+    enable = true;
+    flake = inputs.self;
+  };
+}
+```
+
+| Option                    | Description                                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whatsnew.enable`         | Save a manifest in every generation.                                                                                                                       |
+| `whatsnew.flake`          | The flake of the configuration. Only options set in its files are saved.                                                                                   |
+| `whatsnew.packages`       | More packages to report. Installed packages and the `package` option of enabled modules are always included, but a package inside a wrapper can be missed. |
+| `whatsnew.ignoredOptions` | Options to leave out, along with everything below them.                                                                                                    |
+| `whatsnew.package`        | The `whatsnew` command, for use in your own scripts.                                                                                                       |
+
+> [!WARNING]
+> The manifest contains the values of your options and is world-readable in the Nix store, like the rest of the configuration. Don't put secrets in options.
+
+### 2. Show the changes
+
+The [devshell](https://github.com/numtide/devshell) module adds an `apply` command, which activates the flake and then shows what changed:
+
+```nix
+devshells.default = {
+  imports = [ inputs.nix-whatsnew.devshellModules.default ];
+
+  whatsnew.apply = {
+    enable = true;
+    target = "nixos"; # or "home-manager"
+  };
+};
+```
+
+| Option                    | Description                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `whatsnew.apply.enable`   | Add the `apply` command.                                                                             |
+| `whatsnew.apply.target`   | `"nixos"` or `"home-manager"`.                                                                       |
+| `whatsnew.apply.script`   | Bash code that activates the flake. Runs `nixos-rebuild switch` or `home-manager switch` by default. |
+| `whatsnew.apply.epilogue` | Bash code to run after the changes are shown. It can use variables set in `script`.                  |
+| `whatsnew.apply.help`     | Description of `apply` in the devshell menu.                                                         |
+| `whatsnew.package`        | The `whatsnew` command. The module also adds it to the shell.                                        |
+
+`apply` compares with the running system on NixOS, so it also shows changes that were still waiting for a reboot.
+
+### Without devshell
+
+Compare any two generations that have a manifest:
+
+```sh
+nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profiles/system
+```
+
+`--no-summary` skips omp.
+
+## Development
+
+`nix develop` opens a shell with the tools and Git hooks. `nix flake check` runs the linters and the unit tests, then builds NixOS and Home Manager generations from [`dev/tests`](dev/tests) and compares them. `update-screenshots` redraws the images above.
+
+The inputs used only for development are in [`dev/flake.nix`](dev/flake.nix), so they don't end up in your lock file.
+
+## License
+
+[MIT](LICENSE)

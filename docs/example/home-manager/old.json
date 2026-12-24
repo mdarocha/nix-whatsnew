@@ -1,0 +1,80 @@
+{
+  "inputs": {
+    "home-manager": {
+      "lastModified": 1796619730,
+      "narHash": "sha256-oTnQZxyHhr3Gi29Qv6jkeM8pAI1H3qezzf3M7te2+pQ=",
+      "owner": "nix-community",
+      "repo": "home-manager",
+      "rev": "b477e688fdb29844e805cc87dd2417875fbdb853",
+      "type": "github"
+    },
+    "llm-agents": {
+      "lastModified": 1796632994,
+      "narHash": "sha256-QD2pliGxqkxR3tnsKUY8uxaz2tU99DJZ9oBnXbijzFw=",
+      "owner": "numtide",
+      "repo": "llm-agents.nix",
+      "rev": "461dff56ddbc1b0bce660a80638014beabf05722",
+      "type": "github"
+    },
+    "nixpkgs": {
+      "lastModified": 1796307004,
+      "narHash": "sha256-sIqF3AGEo0BfrfsKxVQ5jdtEAwMInffjfJ5QCdL83lw=",
+      "owner": "NixOS",
+      "repo": "nixpkgs",
+      "rev": "9166c1c574e359658c018c4a8a852ded7e553a18",
+      "type": "github"
+    }
+  },
+  "packages": {
+    "bun": {
+      "changelog": "https://bun.sh/blog/bun-v1.4.4",
+      "description": "Incredibly fast JavaScript runtime, bundler, transpiler and package manager – all in one",
+      "homepage": "https://bun.sh",
+      "repository": null,
+      "rev": null,
+      "version": "1.4.4"
+    },
+    "nvim-tree.lua": {
+      "changelog": null,
+      "description": null,
+      "homepage": "https://github.com/nvim-tree/nvim-tree.lua/",
+      "repository": "https://github.com/nvim-tree/nvim-tree.lua.git",
+      "rev": "refs/tags/v1.19.0",
+      "version": "1.19.0"
+    },
+    "prek": {
+      "changelog": "https://github.com/j178/prek/blob/v0.5.11/CHANGELOG.md",
+      "description": "Better `pre-commit`, re-engineered in Rust ",
+      "homepage": "https://github.com/j178/prek",
+      "repository": null,
+      "rev": null,
+      "version": "0.5.11"
+    },
+    "tesseract": {
+      "changelog": null,
+      "description": "OCR engine",
+      "homepage": "https://github.com/tesseract-ocr/tesseract",
+      "repository": "https://github.com/tesseract-ocr/tesseract.git",
+      "rev": "5.5.4",
+      "version": "5.5.4"
+    },
+    "yt-dlp": {
+      "changelog": "https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/Changelog.md",
+      "description": "Feature-rich command-line audio/video downloader",
+      "homepage": "https://github.com/yt-dlp/yt-dlp/",
+      "repository": null,
+      "rev": null,
+      "version": "2026.11.23"
+    }
+  },
+  "options": {
+    "programs.git.settings.pull.rebase": [false],
+    "programs.zsh.initContent": [
+      "bindkey -e\nsetopt HIST_IGNORE_DUPS\nalias ll='ls -l'"
+    ],
+    "programs.neovim.initLua": ["lua/init.lua (0a1b2c3d)"],
+    "xdg.configFile.\"nvim/init.lua\".source": ["lua/init.lua (0a1b2c3d)"],
+    "services.syncthing.enable": [true],
+    "home.sessionPath": [["$HOME/.local/bin", "$HOME/go/bin"]]
+  }
+}

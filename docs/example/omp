@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for omp, which needs a login and answers differently every time.
+case "$1" in
+  models) echo '{"models": [{}]}' ;;
+  read) echo "Release notes" ;;
+  *) cat "$EXAMPLE/summary.json" ;;
+esac

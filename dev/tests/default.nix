@@ -1,0 +1,130 @@
+# Builds an old and a new generation from the files in `flake/`, and checks what
+# `whatsnew` reports about them.
+{
+  inputs,
+  lib,
+  pkgs,
+}:
+let
+  flake.outPath = toString ./flake;
+
+  whatsnew = {
+    enable = true;
+    inherit flake;
+    ignoredOptions = [ "environment.etc.ignored" ];
+  };
+
+  nixos =
+    module:
+    (import "${pkgs.path}/nixos/lib/eval-config.nix" {
+      system = null;
+      modules = [
+        ../../modules/nixos.nix
+        module
+        {
+          inherit whatsnew;
+          nixpkgs.pkgs = pkgs;
+          boot.isContainer = true;
+          documentation.enable = false;
+          system.stateVersion = lib.trivial.release;
+        }
+      ];
+    }).config.system.build.toplevel;
+
+  home =
+    module:
+    (import "${inputs.home-manager}/modules" {
+      inherit pkgs;
+      configuration = {
+        imports = [
+          ../../modules/home-manager.nix
+          module
+        ];
+        inherit whatsnew;
+        home = {
+          username = "cat";
+          homeDirectory = "/home/cat";
+          stateVersion = lib.trivial.release;
+          enableNixpkgsReleaseCheck = false;
+        };
+        manual.manpages.enable = false;
+      };
+    }).activationPackage;
+
+  devshell = import inputs.devshell { nixpkgs = pkgs; };
+
+  shell = devshell.mkShell {
+    imports = [ ../../modules/devshell.nix ];
+    whatsnew.apply = {
+      enable = true;
+      target = "home-manager";
+      script = ''
+        ln -sfn "$1" "$XDG_STATE_HOME/home-manager/gcroots/current-home"
+        message="activated with $# argument"
+      '';
+      epilogue = ''echo "$message"'';
+    };
+  };
+
+  # `present` lines start with the marker for the kind of change.
+  expect =
+    { present, absent }:
+    ''
+      cat output
+      ${lib.concatMapStrings (text: ''
+        grep -qF -- ${lib.escapeShellArg text} output || { echo ${lib.escapeShellArg "missing: ${text}"}; exit 1; }
+      '') present}
+      ${lib.concatMapStrings (text: ''
+        ! grep -qF -- ${lib.escapeShellArg text} output || { echo ${lib.escapeShellArg "unexpected: ${text}"}; exit 1; }
+      '') absent}
+      touch $out
+    '';
+in
+{
+  nixos =
+    pkgs.runCommand "whatsnew-nixos" { nativeBuildInputs = [ (pkgs.callPackage ../../package { }) ]; }
+      ''
+        whatsnew ${nixos ./flake/nixos/old.nix} ${nixos ./flake/nixos/new.nix} > output
+        ${expect {
+          present = [
+            "+ hello "
+            "+ nginx "
+            "~ networking.hostName  old → new"
+            "~ environment.etc.note.source  note.txt → nixos/new.nix"
+            "+ services.nginx.enable  true"
+            "~ cat.sound  meow → purr"
+          ];
+          absent = [
+            "Flake inputs"
+            "environment.etc.ignored"
+            "environment.systemPackages"
+            "services.openssh.settings"
+            "users.motd"
+            "whatsnew."
+          ];
+        }}
+      '';
+
+  home-manager-apply =
+    pkgs.runCommand "whatsnew-home-manager-apply" { nativeBuildInputs = [ shell ]; }
+      ''
+        export HOME=$PWD XDG_STATE_HOME=$PWD/state
+        gcroots=$XDG_STATE_HOME/home-manager/gcroots
+        mkdir -p "$gcroots"
+        ln -s ${home ./flake/home/old.nix} "$gcroots/current-home"
+
+        ${shell}/bin/apply ${home ./flake/home/new.nix} > output
+        test "$(tail -n1 output)" = "activated with 1 argument"
+
+        ${expect {
+          present = [
+            "- hello "
+            "~ programs.git.settings.user.name  Tom → Felix"
+          ];
+          absent = [
+            "home.packages"
+            "whatsnew."
+          ];
+        }}
+      '';
+}

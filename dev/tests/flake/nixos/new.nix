@@ -1,0 +1,20 @@
+{ lib, pkgs, ... }:
+{
+  imports = [ ./cat.nix ];
+
+  cat.sound = "purr";
+  networking.hostName = "new";
+  environment = {
+    etc = {
+      note.source = ./new.nix;
+      ignored.text = "new";
+    };
+    systemPackages = [ pkgs.hello ];
+  };
+  services = {
+    nginx.enable = true;
+    # Has no effect while the service is disabled.
+    openssh.settings.PermitRootLogin = "no";
+  };
+  users.motd = lib.mkIf false "still never shown";
+}

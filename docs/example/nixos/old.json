@@ -1,0 +1,62 @@
+{
+  "inputs": {
+    "nixpkgs": {
+      "lastModified": 1796307004,
+      "narHash": "sha256-sIqF3AGEo0BfrfsKxVQ5jdtEAwMInffjfJ5QCdL83lw=",
+      "owner": "NixOS",
+      "repo": "nixpkgs",
+      "rev": "9166c1c574e359658c018c4a8a852ded7e553a18",
+      "type": "github"
+    }
+  },
+  "packages": {
+    "forgejo": {
+      "changelog": "https://codeberg.org/forgejo/forgejo/releases/tag/v17.0.2",
+      "description": "Self-hosted lightweight software forge",
+      "homepage": "https://forgejo.org",
+      "repository": null,
+      "rev": null,
+      "version": "17.0.2"
+    },
+    "immich": {
+      "changelog": "https://github.com/immich-app/immich/releases/tag/v3.4.2",
+      "description": "Self-hosted photo and video backup solution",
+      "homepage": "https://immich.app/",
+      "repository": null,
+      "rev": null,
+      "version": "3.4.2"
+    },
+    "linux": {
+      "changelog": null,
+      "description": "The Linux kernel (with patches: bridge-stp-helper, request-key-helper)",
+      "homepage": "https://www.kernel.org/",
+      "repository": null,
+      "rev": null,
+      "version": "6.18.66"
+    },
+    "nginx": {
+      "changelog": null,
+      "description": "Reverse proxy and lightweight webserver",
+      "homepage": "https://nginx.org",
+      "repository": null,
+      "rev": null,
+      "version": "1.30.8"
+    },
+    "tailscale": {
+      "changelog": "https://tailscale.com/changelog#client",
+      "description": "Node agent for Tailscale, a mesh VPN built on WireGuard",
+      "homepage": "https://tailscale.com",
+      "repository": null,
+      "rev": null,
+      "version": "1.104.7"
+    }
+  },
+  "options": {
+    "networking.firewall.allowedTCPPorts": [[80, 443]],
+    "services.forgejo.settings.service.DISABLE_REGISTRATION": [false],
+    "services.nginx.virtualHosts.\"git.example.org\".locations.\"/\".proxyPass": [
+      "http://localhost:3000"
+    ],
+    "time.timeZone": ["Europe/London"]
+  }
+}
