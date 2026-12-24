@@ -19,16 +19,16 @@ interface ChangelogExcerpt extends Update {
   id: number;
 }
 
-/** What one configuration consists of, to tell which changes of its inputs matter. */
+/** What one configuration consists of, to tell which changes of the inputs matter. */
 interface System {
-  inputs: InputUpdate[];
+  name: string | null;
   packages: string[];
   modules: string[];
 }
 
 interface Request {
   packages: Update[];
-  systems: System[];
+  inputs: { updates: InputUpdate[]; systems: System[]; listed: string[] };
 }
 
 function firstLine(error: unknown): string {
@@ -131,47 +131,27 @@ async function summarizePackages(
 }
 
 async function summarizeInputs(
-  systems: System[],
+  { updates, systems, listed }: Request["inputs"],
   summarize: Summarize,
-): Promise<string[][][]> {
-  // Systems of one flake share their inputs.
-  const notes = new Map<string, ReturnType<typeof readInputNotes>>();
-  const readNotes = (input: InputUpdate) => {
-    const key = JSON.stringify(input);
-    const pending = notes.get(key) ?? readInputNotes(input);
-    notes.set(key, pending);
-    return pending;
-  };
+): Promise<string[][]> {
+  if (updates.length === 0) {
+    return [];
+  }
 
-  return Promise.all(
-    systems.map(async ({ inputs, packages, modules }) => {
-      const described = await Promise.all(
-        inputs.map(async (input, id) => ({
-          id,
-          ...input,
-          ...(await readNotes(input)),
-        })),
-      );
-      return askModel(
-        summarize,
-        INPUTS_PROMPT,
-        { inputs: described, packages, modules },
-        inputs.length,
-        MAX_INPUT_LINES,
-      );
-    }),
+  const inputs = await Promise.all(
+    updates.map(async (update, id) => ({
+      id,
+      ...update,
+      ...(await readInputNotes(update)),
+    })),
   );
-}
-
-async function summarizeAll(
-  { packages, systems }: Request,
-  summarize: Summarize,
-) {
-  const [packageSummaries, systemSummaries] = await Promise.all([
-    summarizePackages(packages, summarize),
-    summarizeInputs(systems, summarize),
-  ]);
-  return { packages: packageSummaries, systems: systemSummaries };
+  return askModel(
+    summarize,
+    INPUTS_PROMPT,
+    { inputs, systems, listed },
+    updates.length,
+    MAX_INPUT_LINES,
+  );
 }
 
 async function openModelOrExit(): Promise<Summarize | undefined> {
@@ -183,11 +163,19 @@ async function openModelOrExit(): Promise<Summarize | undefined> {
   }
 }
 
-const request = (await Bun.stdin.json()) as Request;
+const { packages, inputs }: Request = await Bun.stdin.json();
 const summarize = await openModelOrExit();
+const summaries =
+  summarize &&
+  (await Promise.all([
+    summarizePackages(packages, summarize),
+    summarizeInputs(inputs, summarize),
+  ]));
 await Bun.write(
   Bun.stdout,
-  JSON.stringify(summarize ? await summarizeAll(request, summarize) : null),
+  JSON.stringify(
+    summaries ? { packages: summaries[0], inputs: summaries[1] } : null,
+  ),
 );
 // The credential store keeps timers running.
 process.exit();

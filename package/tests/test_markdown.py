@@ -1,7 +1,7 @@
 from conftest import make_input, make_package
 
 from whatsnew.markdown import code, escape, render
-from whatsnew.report import SUMMARY_NOTE, Comparison
+from whatsnew.report import SUMMARY_NOTE, Comparison, Report
 
 
 def manifest(**parts):
@@ -19,7 +19,7 @@ def test_report():
     )
     comparison = Comparison(old, new, "home", package_summaries={"cat": ["Purrs now.", "`nap_time` *moved*."]})
 
-    assert render([comparison]) == (
+    assert render(Report([comparison])) == (
         "## 📋 What's new\n\n"
         f"> {SUMMARY_NOTE}\n\n"
         "### home\n\n"
@@ -44,7 +44,21 @@ def test_report():
 
 def test_unchanged_configuration():
     same = manifest(inputs={"cat": make_input("a" * 40)})
-    assert render([Comparison(same, same, "home")]) == "## 📋 What's new\n\n### home\n\nNo changes.\n"
+    assert render(Report([Comparison(same, same, "home")])) == "## 📋 What's new\n\n### home\n\nNo changes.\n"
+
+
+def test_nothing_is_repeated_for_the_configurations_of_a_flake():
+    old = manifest(inputs={"cats": make_input("a" * 40)}, packages={"cat": make_package("1.0")})
+    new = manifest(inputs={"cats": make_input("b" * 40)}, packages={"cat": make_package("2.0")})
+    comparisons = [Comparison(old, new, name, package_summaries={"cat": ["Purrs now."]}) for name in ("home", "work")]
+    unchanged = Comparison({**new, "inputs": old["inputs"]}, new, "garden")
+
+    page = render(Report([*comparisons, unchanged], input_summaries={"cats": ["New toys."]}))
+
+    assert page.count("Flake inputs") == page.count("> - New toys.") == page.count("> - Purrs now.") == 1
+    assert page.index("New toys.") < page.index("### home") < page.index("Purrs now.") < page.index("### work")
+    assert page.count("`1.0 → 2.0`") == 2
+    assert "### garden\n\nNo other changes." in page
 
 
 def test_text_cannot_break_out_of_the_markup():

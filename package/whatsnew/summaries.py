@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 
+from whatsnew.changes import package_section
 from whatsnew.closure import compare_closures
 from whatsnew.links import input_repository
 
@@ -23,8 +24,7 @@ def find_package_updates(comparison):
     ]
 
 
-def find_input_updates(comparison):
-    old, new = comparison.old["inputs"], comparison.new["inputs"]
+def find_input_updates(old, new):
     return [
         {
             "name": name,
@@ -37,16 +37,37 @@ def find_input_updates(comparison):
     ]
 
 
-def describe_system(comparison, inputs):
+def find_listed_packages(comparisons):
+    """Returns the names of the packages that the report shows on their own."""
+    return {
+        entry.name
+        for comparison in comparisons
+        for entry in package_section(comparison.old["packages"], comparison.new["packages"], {}).entries
+    }
+
+
+def describe_system(comparison, listed):
     """Returns what the model needs to tell which changes of the inputs matter to this system."""
-    summarized = {update["name"] for update in find_package_updates(comparison)}
     packages = [
         f"{name}: {', '.join(old) or 'none'} → {', '.join(new) or 'none'}"
         for name, (old, new) in compare_closures(*comparison.closures).items()
-        if name not in summarized
+        if name not in listed
     ]
     modules = {".".join(name.split(".")[:MODULE_DEPTH]) for name in comparison.new["options"]}
-    return {"inputs": inputs, "packages": packages, "modules": sorted(modules)}
+    return {"name": comparison.name, "packages": packages, "modules": sorted(modules)}
+
+
+def describe_inputs(report):
+    updates = find_input_updates(*report.inputs)
+    if not updates:
+        return {"updates": []}
+
+    listed = find_listed_packages(report.comparable)
+    return {
+        "updates": updates,
+        "systems": [describe_system(comparison, listed) for comparison in report.comparable],
+        "listed": sorted(listed),
+    }
 
 
 def printable(line):
@@ -69,38 +90,29 @@ def ask(request):
     return json.loads(result.stdout)
 
 
-def by_name(updates, summaries):
-    return {
-        update["name"]: [printable(line) for line in lines]
-        for update, lines in zip(updates, summaries, strict=True)
-        if lines
-    }
-
-
-def add_summaries(comparisons):
-    """Adds the summaries to the comparisons. Returns whether that worked, or omp isn't set up."""
-    comparisons = [comparison for comparison in comparisons if not comparison.problem]
-    package_updates = [find_package_updates(comparison) for comparison in comparisons]
-    input_updates = [find_input_updates(comparison) for comparison in comparisons]
-
+def add_summaries(report):
+    """Adds the summaries to the report. Returns whether that worked, or omp isn't set up."""
     # Asks only once about the updates that several configurations share.
-    packages = list({json.dumps(update): update for updates in package_updates for update in updates}.values())
-    systems = [
-        describe_system(comparison, inputs)
-        for comparison, inputs in zip(comparisons, input_updates, strict=True)
-        if inputs
-    ]
-    if not packages and not systems:
+    packages = {
+        json.dumps(update): update for comparison in report.comparable for update in find_package_updates(comparison)
+    }
+    inputs = describe_inputs(report)
+    if not packages and not inputs["updates"]:
         return True
 
-    answer = ask({"packages": packages, "systems": systems})
+    answer = ask({"packages": list(packages.values()), "inputs": inputs})
     if not answer:
         return answer is None
 
-    package_summaries = {json.dumps(update): lines for update, lines in zip(packages, answer["packages"], strict=True)}
-    system_summaries = iter(answer["systems"])
-    for comparison, updates, inputs in zip(comparisons, package_updates, input_updates, strict=True):
-        comparison.package_summaries = by_name(updates, [package_summaries[json.dumps(update)] for update in updates])
-        if inputs:
-            comparison.input_summaries = by_name(inputs, next(system_summaries))
+    def match(keys, summaries):
+        return {key: [printable(line) for line in lines] for key, lines in zip(keys, summaries, strict=True) if lines}
+
+    report.input_summaries = match((update["name"] for update in inputs["updates"]), answer["inputs"])
+    package_summaries = match(packages, answer["packages"])
+    for comparison in report.comparable:
+        comparison.package_summaries = {
+            update["name"]: package_summaries[key]
+            for update in find_package_updates(comparison)
+            if (key := json.dumps(update)) in package_summaries
+        }
     return True

@@ -12,7 +12,7 @@ def packages(version, changelog=CHANGELOG):
 
 
 def about_packages(*summaries):
-    return {"packages": list(summaries), "systems": []}
+    return {"packages": list(summaries), "inputs": []}
 
 
 def inputs(rev):
@@ -47,30 +47,31 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
     assert "written by an AI model" in output
     assert summarizer.request == {
         "packages": [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}],
-        "systems": [],
+        "inputs": {"updates": []},
     }
 
 
 def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarizer, closures):
-    flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "bash-5.3"], ["glibc-2.44-79", "bash-5.3", "purr-1.0"])
-    summarizer.answer({"packages": [], "systems": [[["glibc 2.44-79."]]]})
+    flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "nap-1"], ["glibc-2.44-79", "nap-2", "purr-1.0"])
+    summarizer.answer({"packages": [], "inputs": [["glibc 2.44-79."]]})
+    nap = ({"packages": {"nap": make_package(version)}} for version in ("1", "2"))
 
-    output = whatsnew(inputs(OLD_REV), inputs(NEW_REV), *flags)
+    output = whatsnew(inputs(OLD_REV) | next(nap), inputs(NEW_REV) | next(nap), *flags)
 
     assert output.index("~ cats") < output.index("│ • glibc 2.44-79.")
-    assert summarizer.request["systems"] == [
-        {
-            "inputs": [{"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}],
-            "packages": ["glibc: 2.44-57 → 2.44-79", "purr: none → 1.0"],
-            "modules": ["cat.food"],
-        }
-    ]
+    assert summarizer.request["inputs"] == {
+        "updates": [{"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}],
+        "systems": [
+            {"name": None, "packages": ["glibc: 2.44-57 → 2.44-79", "purr: none → 1.0"], "modules": ["cat.food"]}
+        ],
+        "listed": ["nap"],
+    }
 
 
 def test_input_is_summarized_without_the_closures(whatsnew, summarizer):
-    summarizer.answer({"packages": [], "systems": [[["New toys."]]]})
+    summarizer.answer({"packages": [], "inputs": [["New toys."]]})
     assert "│ • New toys." in whatsnew(inputs(OLD_REV), inputs(NEW_REV))
-    assert summarizer.request["systems"][0]["packages"] == []
+    assert summarizer.request["inputs"]["systems"][0]["packages"] == []
 
 
 def test_escape_sequences_are_dropped(whatsnew, summarizer):

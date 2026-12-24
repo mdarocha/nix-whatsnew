@@ -16,9 +16,7 @@ print(
     json.dumps(
         {
             "packages": summarize("packages", request["packages"]),
-            "systems": [
-                summarize("inputs", system["inputs"]) for system in request["systems"]
-            ],
+            "inputs": summarize("inputs", request["inputs"]["updates"]),
         }
     )
 )

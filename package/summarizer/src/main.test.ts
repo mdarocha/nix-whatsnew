@@ -107,7 +107,7 @@ async function logIn({
 function start(
   pages: string[],
   env: Record<string, string> = {},
-  systems: object[] = [],
+  inputs: object = { updates: [] },
 ) {
   const packages = pages.map((page) => ({
     name: "cat",
@@ -117,7 +117,7 @@ function start(
   }));
   return Bun.spawn([process.execPath, PROGRAM], {
     env: { HOME: home, PATH: process.env.PATH, ...env },
-    stdin: new Blob([JSON.stringify({ packages, systems })]),
+    stdin: new Blob([JSON.stringify({ packages, inputs })]),
     stderr: "pipe",
   });
 }
@@ -158,24 +158,24 @@ test("uses Haiku with medium effort unless omp has another smol model", async ()
   });
 });
 
-test("asks what the update of an input changes for each system", async () => {
+test("asks what the update of an input changes for the systems", async () => {
   await logIn();
   answer = { updates: [{ id: 0, lines: ["New toys."] }] };
-  const system = {
-    inputs: [{ name: "cats", repository: null, old: null, new: null }],
-    packages: ["toy: 1 → 2"],
-    modules: ["cat.food"],
+  const update = { name: "cats", repository: null, old: null, new: null };
+  const context = {
+    systems: [{ name: "home", packages: ["toy: 1 → 2"], modules: ["cat"] }],
+    listed: ["ball"],
   };
 
-  const output = await start([], {}, [system, system]).stdout.text();
+  const program = start([], {}, { updates: [update], ...context });
 
-  expect(JSON.parse(output)).toEqual({
+  expect(JSON.parse(await program.stdout.text())).toEqual({
     packages: [],
-    systems: [[["New toys."]], [["New toys."]]],
+    inputs: [["New toys."]],
   });
   expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual({
-    ...system,
-    inputs: [{ id: 0, ...system.inputs[0] }],
+    inputs: [{ id: 0, ...update }],
+    ...context,
   });
 });
 

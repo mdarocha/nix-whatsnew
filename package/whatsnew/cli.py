@@ -7,9 +7,9 @@ from whatsnew import github, html
 from whatsnew.flake import compare_flake
 from whatsnew.manifest import load_manifest
 from whatsnew.markdown import render
-from whatsnew.report import Comparison
+from whatsnew.report import Comparison, Report
 from whatsnew.summaries import add_summaries
-from whatsnew.terminal import console, print_comparison, print_header
+from whatsnew.terminal import console, print_report
 
 
 def parse_arguments():
@@ -59,10 +59,10 @@ def find_comparisons(arguments):
         return compare_flake(arguments.flake, base)
 
 
-def summarize(comparisons):
+def summarize(report):
     try:
         with console.status("Summarizing updates (Ctrl-C to skip)", spinner="dots"):
-            succeeded = add_summaries(comparisons)
+            succeeded = add_summaries(report)
     except KeyboardInterrupt:
         return
 
@@ -79,14 +79,13 @@ def main():
     if not comparisons:
         sys.exit("error: no configuration of the flake has whatsnew enabled")
 
+    report = Report(comparisons)
     if not arguments.no_summary:
-        summarize(comparisons)
+        summarize(report)
 
-    print_header(any(comparison.has_summaries for comparison in comparisons))
-    for comparison in comparisons:
-        print_comparison(comparison)
+    print_report(report)
 
     if arguments.html:
-        arguments.html.write_text(html.render(comparisons[0]))
+        arguments.html.write_text(html.render(report))
     if github.is_github_actions():
-        github.publish(render(comparisons))
+        github.publish(render(report))

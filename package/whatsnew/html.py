@@ -1,8 +1,8 @@
-"""Renders a comparison as an unstyled HTML fragment, for embedding in a page."""
+"""Renders a report as an unstyled HTML fragment, for embedding in a page."""
 
 from html import escape
 
-from whatsnew.compare import compare
+from whatsnew.compare import outline
 from whatsnew.report import ADDED, CHANGED, REMOVED, SUMMARY_NOTE, count, format_summary
 
 WIDTH = 120
@@ -57,11 +57,14 @@ def render_section(section):
     return "\n".join(parts)
 
 
-def render(comparison):
-    if comparison.problem:
-        parts = [f"<p>{escape(comparison.problem)}</p>"]
-    else:
-        parts = [render_section(section) for section in compare(comparison, WIDTH)]
-    if comparison.has_summaries:
-        parts.insert(0, f'<p class="summary">{SUMMARY_NOTE}</p>')
-    return "\n".join(['<div class="whatsnew">', *parts, "</div>"]) + "\n"
+def render_part(part):
+    blocks = [f"<h2>{escape(part.name)}</h2>"] if part.name else []
+    if part.message:
+        blocks.append(f"<p>{escape(part.message)}</p>")
+    return "\n".join(blocks + [render_section(section) for section in part.sections])
+
+
+def render(report):
+    blocks = [f'<p class="summary">{SUMMARY_NOTE}</p>'] if report.has_summaries else []
+    blocks += [render_part(part) for part in outline(report, WIDTH)]
+    return "\n".join(['<div class="whatsnew">', *blocks, "</div>"]) + "\n"

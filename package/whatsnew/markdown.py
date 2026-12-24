@@ -1,7 +1,7 @@
 import re
 from urllib.parse import quote
 
-from whatsnew.compare import compare
+from whatsnew.compare import outline
 from whatsnew.report import SUMMARY_NOTE, count, format_summary
 
 WIDTH = 120
@@ -95,15 +95,15 @@ def render_section(section):
     return "\n\n".join(parts)
 
 
-def render_comparison(comparison):
-    parts = [f"### {escape(comparison.name)}"] if comparison.name else []
-    if comparison.problem:
-        return "\n\n".join([*parts, comparison.problem])
-    return "\n\n".join(parts + [render_section(section) for section in compare(comparison, WIDTH)])
+def render_part(part):
+    blocks = [f"### {escape(part.name)}"] if part.name else []
+    if part.message:
+        blocks.append(part.message)
+    return "\n\n".join(blocks + [render_section(section) for section in part.sections])
 
 
-def render(comparisons):
-    parts = ["## 📋 What's new"]
-    if any(comparison.has_summaries for comparison in comparisons):
-        parts.append(f"> {SUMMARY_NOTE}")
-    return "\n\n".join([*parts, *map(render_comparison, comparisons)]) + "\n"
+def render(report):
+    blocks = ["## 📋 What's new"]
+    if report.has_summaries:
+        blocks.append(f"> {SUMMARY_NOTE}")
+    return "\n\n".join(blocks + [render_part(part) for part in outline(report, WIDTH)]) + "\n"

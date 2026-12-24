@@ -130,7 +130,7 @@ nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profile
 `whatsnew` can ask a model what the updates change, and shows the answer under each of them:
 
 - **Packages** get 1 to 3 lines from their changelog, or up to 5 when a lot changed.
-- **Flake inputs** get up to 6 lines on what can affect this system. The model gets the versions that changed anywhere in the system, like those `nvd` shows, the names of the modules you use, and what the input says about the update: the new entries in the release notes for nixpkgs, or the titles of the commits for other repositories on GitHub.
+- **Flake inputs** get up to 6 lines on what can affect your systems, besides the updates of packages that the report lists. The model gets the versions that changed anywhere in a system, like those `nvd` shows, the names of the modules you use, and what the input says about the update: the new entries in the release notes for nixpkgs, or the titles of the commits for other repositories on GitHub.
 
 It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
 

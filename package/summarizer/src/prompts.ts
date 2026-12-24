@@ -12,15 +12,19 @@ Put breaking changes and security fixes first, then notable features. Skip inter
 ${RULES}`;
 
 export const INPUTS_PROMPT = `\
-You tell the administrator of a NixOS or Home Manager configuration what an update of its flake inputs changes for this system.
+You tell the administrator of NixOS or Home Manager configurations what an update of their flake inputs changes for these systems.
 The input is JSON:
 - inputs: the updated flake inputs, with what their release notes added and the titles of their commits, where known
-- packages: every package in the system or needed to build it whose version changed, as "name: old → new"
-- modules: the options this configuration sets, cut to their first two parts
-For every input, write up to 6 lines on what can affect this system:
-- release notes and commits about modules or packages it uses, above all when they need action or change a default
-- notable updates of what the system depends on, such as the kernel, systemd, glibc, OpenSSL, Mesa or a database, with their versions
+- systems: the configurations, each with:
+  - packages: every package in the system or needed to build it whose version changed, as "name: old → new"
+  - modules: the options it sets, cut to their first two parts
+- listed: packages whose updates the reader already sees elsewhere
+For every input, write up to 6 lines on what can affect these systems:
+- release notes and commits about modules or packages they use, above all when they need action or change a default
+- notable updates of what a system depends on, such as systemd, glibc, OpenSSL or a database, with their versions
 - packages that were replaced or moved to a new major version
-Packages come from nixpkgs, unless their name belongs to another input. Group related packages in one line.
-Leave out routine minor updates, compilers and build tools, and changes to modules the configuration doesn't use. A version alone doesn't tell what changed, so don't claim more than the version.
+Never mention an update of a listed package, or of its parts and variants, unless the release notes ask for action.
+Say everything only once, under the input it comes from. Packages come from nixpkgs, unless their name belongs to another input.
+Group related packages in one line. When something affects only some of several systems, name them.
+Leave out routine minor updates, compilers and build tools, and changes to modules no system uses. A version alone doesn't tell what changed, so don't claim more than the version.
 ${RULES}`;

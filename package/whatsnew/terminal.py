@@ -4,7 +4,7 @@ from rich.console import Console
 from rich.style import Style
 from rich.text import Text
 
-from whatsnew.compare import compare
+from whatsnew.compare import outline
 from whatsnew.report import SUMMARY_NOTE
 
 PIPED_WIDTH = 120
@@ -55,18 +55,15 @@ def print_section(section):
             print_summary(summary)
 
 
-def print_comparison(comparison):
-    if comparison.name:
-        console.print(Text.assemble("\n", (comparison.name, "bold magenta")))
-    if comparison.problem:
-        console.print(f"  {comparison.problem}")
-        return
-
-    for section in compare(comparison, console.width - len(LINE_INDENT)):
-        print_section(section)
-
-
-def print_header(has_summaries):
+def print_report(report):
     console.print("\n📋 [bold]What's new[/bold]")
-    if has_summaries:
+    if report.has_summaries:
         print_summary(SUMMARY_NOTE, bullet="")
+
+    for part in outline(report, console.width - len(LINE_INDENT)):
+        if part.name:
+            console.print(Text.assemble("\n", (part.name, "bold magenta")))
+        if part.message:
+            console.print(f"  {part.message}")
+        for section in part.sections:
+            print_section(section)

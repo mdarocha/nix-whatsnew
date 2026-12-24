@@ -85,21 +85,38 @@ class Comparison:
     name: str | None = None
     # What to read the old and new store paths from, see `list_closure`.
     closures: tuple[Path | None, Path | None] = (None, None)
-    # Lines by the name of the input or package.
-    input_summaries: dict = field(default_factory=dict)
+    # Lines by the name of the package.
     package_summaries: dict = field(default_factory=dict)
 
     @property
-    def has_summaries(self):
-        return bool(self.input_summaries or self.package_summaries)
+    def problem(self):
+        """Says why the manifests can't be compared, or returns None."""
+        if self.old and self.new:
+            return None
+        side = "new" if self.old else "old"
+        return f"The {side} generation was built without whatsnew, so there is nothing to compare."
+
+
+@dataclass
+class Report:
+    comparisons: list
+    # Lines by the name of the input.
+    input_summaries: dict = field(default_factory=dict)
 
     @property
-    def problem(self):
-        """Says why there is nothing to show, or returns None."""
-        if not self.old or not self.new:
-            side = "new" if self.old else "old"
-            return f"The {side} generation was built without whatsnew, so there is nothing to compare."
-        return "No changes." if self.old == self.new else None
+    def comparable(self):
+        return [comparison for comparison in self.comparisons if not comparison.problem]
+
+    @property
+    def inputs(self):
+        """The old and new flake inputs, which configurations of one flake share."""
+        for comparison in self.comparable:
+            return comparison.old["inputs"], comparison.new["inputs"]
+        return {}, {}
+
+    @property
+    def has_summaries(self):
+        return bool(self.input_summaries) or any(comparison.package_summaries for comparison in self.comparisons)
 
 
 def change_kind(old, new):
