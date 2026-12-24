@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from whatsnew import github
+from whatsnew import github, html
 from whatsnew.flake import compare_flake
 from whatsnew.manifest import load_manifest
 from whatsnew.markdown import render
@@ -29,9 +29,13 @@ def parse_arguments():
     )
     parser.add_argument("--no-summary", action="store_true", help="don't summarize package updates with omp's model")
 
+    parser.add_argument("--html", type=Path, metavar="FILE", help="also save the report on two generations as HTML")
+
     arguments = parser.parse_args()
     if arguments.old and not arguments.new:
         parser.error("pass two generations, or none to compare a flake")
+    if arguments.html and not arguments.old:
+        parser.error("--html needs two generations")
     return arguments
 
 
@@ -82,5 +86,7 @@ def main():
     if shown := list(dict.fromkeys(update for group in highlights for update, _ in group)):
         print_highlights([(update, summaries[update]) for update in shown])
 
+    if arguments.html:
+        arguments.html.write_text(html.render(comparisons[0], highlights[0]))
     if github.is_github_actions():
         github.publish(render(zip(comparisons, highlights, strict=True)))

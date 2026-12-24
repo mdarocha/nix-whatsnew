@@ -121,6 +121,8 @@ Compare any two generations that have a manifest:
 nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profiles/system
 ```
 
+`--html <file>` also saves the report as an unstyled HTML fragment, to embed in a page.
+
 ## Summaries
 
 `whatsnew` can summarize the changelog of each updated package in up to 3 lines. It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
