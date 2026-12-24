@@ -195,6 +195,19 @@ test("long changelogs are sent separately", async () => {
   expect(requests).toHaveLength(2);
 });
 
+test("packages keep their summaries when they need several prompts", async () => {
+  await logIn();
+  answer = {
+    updates: [
+      { id: 0, lines: ["Purrs."] },
+      { id: 8, lines: ["Meows."] },
+    ],
+  };
+  const summaries = await summarize(...Array(9).fill("changelog"));
+  expect(requests).toHaveLength(2);
+  expect(summaries).toEqual([["Purrs."], ...Array(7).fill([]), ["Meows."]]);
+});
+
 test("answers about other packages are ignored", async () => {
   await logIn();
   answer = { updates: [{ id: 7, lines: ["Barks."] }] };

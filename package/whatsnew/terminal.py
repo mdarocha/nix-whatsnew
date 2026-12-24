@@ -4,8 +4,6 @@ from rich.console import Console
 from rich.style import Style
 from rich.text import Text
 
-from whatsnew.compare import outline
-
 PIPED_WIDTH = 120
 MAX_DETAIL_WIDTH = 28
 LINE_INDENT = " " * 6
@@ -58,7 +56,7 @@ def print_section(section):
 def print_report(report):
     console.print("\n📋 [bold]What's new[/bold]")
 
-    for part in outline(report, console.width - len(LINE_INDENT)):
+    for part in report.outline(console.width - len(LINE_INDENT)):
         if part.name:
             console.print(Text.assemble("\n", (part.name, "bold magenta")))
         if part.message:

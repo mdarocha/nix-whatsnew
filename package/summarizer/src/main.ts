@@ -4,7 +4,7 @@
  */
 import { MAX_EXCERPT_LENGTH, readChangelog, type Update } from "./changelog.ts";
 import { type InputUpdate, readInputNotes } from "./inputs.ts";
-import { openModel, type Summarize } from "./model.ts";
+import { openModel, type Summarize, type Summary } from "./model.ts";
 import { INPUTS_PROMPT, PACKAGES_PROMPT } from "./prompts.ts";
 
 const PACKAGES_PER_PROMPT = 8;
@@ -31,37 +31,30 @@ interface Request {
   inputs: { updates: InputUpdate[]; systems: System[]; listed: string[] };
 }
 
+interface Answer {
+  packages: string[][];
+  inputs: string[][];
+}
+
 function firstLine(error: unknown): string {
   return String(error).split("\n", 1).join();
 }
 
-/** Runs a few at a time. */
-async function forEachParallel<T>(
+/** Maps the items a few at a time. */
+async function mapParallel<T, R>(
   items: T[],
   limit: number,
-  run: (item: T) => Promise<void>,
-): Promise<void> {
-  const queue = [...items];
+  map: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  const queue = items.entries();
   const worker = async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-      await run(item);
+    for (const [index, item] of queue) {
+      results[index] = await map(item);
     }
   };
   await Promise.all(Array.from({ length: limit }, worker));
-}
-
-async function readChangelogs(updates: Update[]): Promise<ChangelogExcerpt[]> {
-  const changelogs = updates.map(() => "");
-  await forEachParallel(
-    [...updates.entries()],
-    PARALLEL_READS,
-    async ([id, update]) => {
-      changelogs[id] = await readChangelog(update);
-    },
-  );
-  return updates
-    .map((update, id) => ({ id, ...update, changelog: changelogs[id]! }))
-    .filter(({ changelog }) => changelog);
+  return results;
 }
 
 function splitIntoPrompts(excerpts: ChangelogExcerpt[]): ChangelogExcerpt[][] {
@@ -76,58 +69,57 @@ function splitIntoPrompts(excerpts: ChangelogExcerpt[]): ChangelogExcerpt[][] {
       length <= MAX_PROMPT_LENGTH
     ) {
       prompt.push(excerpt);
-      continue;
+    } else {
+      prompts.push([excerpt]);
+      length = excerpt.changelog.length;
     }
-
-    prompts.push([excerpt]);
-    length = excerpt.changelog.length;
   }
   return prompts;
 }
 
-/** Returns the lines for each of `count` updates. Leaves them empty when the model fails. */
+/** Leaves out the updates of a prompt that fails. */
 async function askModel(
   summarize: Summarize,
   prompt: string,
   data: unknown,
-  count: number,
-  maxLines: number,
-): Promise<string[][]> {
-  const summaries = Array.from({ length: count }, (): string[] => []);
+): Promise<Summary[]> {
   try {
-    for (const { id, lines } of await summarize(prompt, data)) {
-      if (id in summaries) {
-        summaries[id] = lines.slice(0, maxLines);
-      }
-    }
+    return await summarize(prompt, data);
   } catch (error) {
     console.error(
       `warning: some updates were not summarized: ${firstLine(error)}`,
     );
+    return [];
   }
-  return summaries;
+}
+
+/** Lists the lines of the updates in order. The id of an update is its index. */
+function linesByUpdate(
+  updates: unknown[],
+  summaries: Summary[],
+  maxLines: number,
+): string[][] {
+  const lines = new Map(
+    summaries.map((summary) => [summary.id, summary.lines]),
+  );
+  return updates.map((_, id) => lines.get(id)?.slice(0, maxLines) ?? []);
 }
 
 async function summarizePackages(
   updates: Update[],
   summarize: Summarize,
 ): Promise<string[][]> {
-  const summaries = updates.map((): string[] => []);
-  const prompts = splitIntoPrompts(await readChangelogs(updates));
+  const changelogs = await mapParallel(updates, PARALLEL_READS, readChangelog);
+  const excerpts = updates
+    .map((update, id) => ({ id, ...update, changelog: changelogs[id]! }))
+    .filter(({ changelog }) => changelog);
 
-  await forEachParallel(prompts, PARALLEL_PROMPTS, async (excerpts) => {
-    const answers = await askModel(
-      summarize,
-      PACKAGES_PROMPT,
-      excerpts.map((excerpt, id) => ({ ...excerpt, id })),
-      excerpts.length,
-      MAX_LINES,
-    );
-    for (const [index, { id }] of excerpts.entries()) {
-      summaries[id] = answers[index]!;
-    }
-  });
-  return summaries;
+  const summaries = await mapParallel(
+    splitIntoPrompts(excerpts),
+    PARALLEL_PROMPTS,
+    (prompt) => askModel(summarize, PACKAGES_PROMPT, prompt),
+  );
+  return linesByUpdate(updates, summaries.flat(), MAX_LINES);
 }
 
 async function summarizeInputs(
@@ -138,44 +130,35 @@ async function summarizeInputs(
     return [];
   }
 
-  const inputs = await Promise.all(
-    updates.map(async (update, id) => ({
-      id,
-      ...update,
-      ...(await readInputNotes(update)),
-    })),
-  );
-  return askModel(
-    summarize,
-    INPUTS_PROMPT,
-    { inputs, systems, listed },
-    updates.length,
-    MAX_INPUT_LINES,
-  );
+  const notes = await Promise.all(updates.map(readInputNotes));
+  const inputs = updates.map((update, id) => ({ id, ...update, ...notes[id] }));
+  const summaries = await askModel(summarize, INPUTS_PROMPT, {
+    inputs,
+    systems,
+    listed,
+  });
+  return linesByUpdate(updates, summaries, MAX_INPUT_LINES);
 }
 
-async function openModelOrExit(): Promise<Summarize | undefined> {
-  try {
-    return await openModel();
-  } catch (error) {
-    console.error(`warning: could not log in to a model: ${firstLine(error)}`);
-    process.exit(1);
+async function answer({ packages, inputs }: Request): Promise<Answer | null> {
+  const summarize = await openModel();
+  if (!summarize) {
+    return null;
   }
-}
 
-const { packages, inputs }: Request = await Bun.stdin.json();
-const summarize = await openModelOrExit();
-const summaries =
-  summarize &&
-  (await Promise.all([
+  const [packageLines, inputLines] = await Promise.all([
     summarizePackages(packages, summarize),
     summarizeInputs(inputs, summarize),
-  ]));
-await Bun.write(
-  Bun.stdout,
-  JSON.stringify(
-    summaries ? { packages: summaries[0], inputs: summaries[1] } : null,
-  ),
-);
+  ]);
+  return { packages: packageLines, inputs: inputLines };
+}
+
+try {
+  const summaries = await answer(await Bun.stdin.json());
+  await Bun.write(Bun.stdout, JSON.stringify(summaries));
+} catch (error) {
+  console.error(`warning: could not log in to a model: ${firstLine(error)}`);
+  process.exit(1);
+}
 // The credential store keeps timers running.
 process.exit();

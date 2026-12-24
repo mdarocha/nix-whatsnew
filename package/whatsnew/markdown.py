@@ -1,20 +1,20 @@
 import re
 from urllib.parse import quote
 
-from whatsnew.compare import outline
-from whatsnew.report import count, format_summary
+from whatsnew.entries import count, format_summary
 
 WIDTH = 120
 URL_CHARACTERS = ":/?#@!$&'*+,;=%~"
 
-SPECIAL = re.compile(r"([\\`*_{}\[\]<>#|~])")
+SPECIAL = re.compile(r"([\\`*_{}\[\]<>|~])")
+REFERENCE = re.compile(r"([@#])")
 BACKTICKS = re.compile(r"`+")
 BAR = re.compile(r"(?<!\\)\|")
 
 
 def escape(text):
-    # The comment keeps a name from turning into a mention that notifies someone.
-    return SPECIAL.sub(r"\\\1", text).replace("@", "@<!-- -->")
+    # The comment keeps GitHub from notifying a person or linking an issue. A backslash doesn't.
+    return REFERENCE.sub(r"\1<!-- -->", SPECIAL.sub(r"\\\1", text))
 
 
 def link(text, url):
@@ -103,4 +103,4 @@ def render_part(part):
 
 
 def render(report):
-    return "\n\n".join(["## 📋 What's new", *map(render_part, outline(report, WIDTH))]) + "\n"
+    return "\n\n".join(["## 📋 What's new", *map(render_part, report.outline(WIDTH))]) + "\n"

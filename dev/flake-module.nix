@@ -14,7 +14,8 @@
     }:
     {
       checks = {
-        inherit (config.packages) screenshots whatsnew;
+        inherit (config.packages) whatsnew;
+        screenshots = pkgs.callPackage ../docs/screenshots.nix { inherit (config.packages) whatsnew; };
       }
       // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (import ./tests { inherit inputs lib pkgs; });
 
@@ -53,7 +54,7 @@
             name = "update-screenshots";
             help = "Rebuild the screenshots in the README";
             command = ''
-              screenshots=$(nix build --no-link --print-out-paths "$PRJ_ROOT#screenshots")
+              screenshots=$(nix build --no-link --print-out-paths "$PRJ_ROOT#checks.${pkgs.stdenv.hostPlatform.system}.screenshots")
               install -m 644 "$screenshots"/* "$PRJ_ROOT/docs/screenshots/"
             '';
           }

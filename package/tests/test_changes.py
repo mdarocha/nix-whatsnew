@@ -1,6 +1,8 @@
 import pytest
 from conftest import make_input, make_package
 
+from whatsnew import cli
+
 OLD_REV, NEW_REV = "a" * 40, "b" * 40
 
 
@@ -10,13 +12,20 @@ def test_equal_manifests(whatsnew):
 
 @pytest.mark.parametrize(("old", "new", "side"), [(None, {}, "old"), ({}, None, "new")])
 def test_missing_manifest(whatsnew, old, new, side):
-    assert f"The {side} generation was built without whatsnew" in whatsnew(old, new)
+    assert f"the {side} configuration is missing" in whatsnew(old, new)
 
 
 def test_empty_file_counts_as_missing(tmp_path, whatsnew):
     (tmp_path / "old").mkdir()
     (tmp_path / "old" / "whatsnew.json").touch()
-    assert "The old generation was built without whatsnew" in whatsnew(None, {})
+    assert "the old configuration is missing" in whatsnew(None, {})
+
+
+def test_mistyped_path_is_an_error(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["whatsnew", "/nowhere", "/"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "/nowhere doesn't exist" in capsys.readouterr().err
 
 
 def test_updated_input_links_to_comparison(whatsnew):
@@ -35,6 +44,12 @@ def test_channel_tarball_links_to_nixpkgs(whatsnew):
 def test_input_without_revision_shows_its_hash(whatsnew):
     output = whatsnew({}, {"inputs": {"local": {"type": "path", "path": "/x", "narHash": "sha256-0123456789"}}})
     assert "+ local  0123456" in output
+
+
+def test_locked_input_can_lack_a_hash(whatsnew):
+    old, new = (make_input(rev) for rev in (OLD_REV, NEW_REV))
+    del old["narHash"], new["narHash"]
+    assert "~ cat  aaaaaaa (2026-12-18) → bbbbbbb" in whatsnew({"inputs": {"cat": old}}, {"inputs": {"cat": new}})
 
 
 @pytest.mark.parametrize("host", ["github.com", "codeberg.org"])
@@ -61,6 +76,11 @@ def test_added_and_removed_packages(whatsnew):
     assert "- gone  0.1" in output
     assert "+ tool  1.0  A new tool" in output
     assert "homepage: https://example.org" in output
+
+
+def test_description_stays_on_one_line(whatsnew):
+    tool = make_package("1.0", description="A new\ntool\n")
+    assert "+ tool  1.0  A new tool\n" in whatsnew({}, {"packages": {"tool": tool}})
 
 
 def test_constant_version_shows_revisions(whatsnew):

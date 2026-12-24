@@ -1,6 +1,7 @@
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
+from time import sleep
 
 import pytest
 
@@ -11,6 +12,7 @@ OPTIONS = ({"options": {"cat.sound": ["meow"]}}, {"options": {"cat.sound": ["pur
 
 class FakeGitHub(BaseHTTPRequestHandler):
     def respond(self):
+        sleep(self.server.delay)
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         page = "page=1" in self.path
@@ -31,7 +33,7 @@ class FakeGitHub(BaseHTTPRequestHandler):
 @pytest.fixture
 def github(tmp_path, monkeypatch):
     server = HTTPServer(("127.0.0.1", 0), FakeGitHub)
-    server.comments, server.writes, server.status = [], [], 200
+    server.comments, server.writes, server.status, server.delay = [], [], 200, 0
     server.summary = tmp_path / "summary.md"
     server.event = tmp_path / "event.json"
     server.event.write_text('{"pull_request": {"number": 7}}')
@@ -87,6 +89,12 @@ def test_read_only_token_is_a_warning(github, whatsnew):
     github.status = 403
     assert "::warning title=whatsnew::Could not comment" in whatsnew(*OPTIONS)
     assert github.summary.exists()
+
+
+def test_unresponsive_api_is_a_warning(github, whatsnew, monkeypatch):
+    monkeypatch.setattr("whatsnew.github.REQUEST_TIMEOUT_SECONDS", 0.1)
+    github.delay = 0.3
+    assert "::warning title=whatsnew::Could not comment" in whatsnew(*OPTIONS)
 
 
 def test_nothing_is_published_elsewhere(github, whatsnew, monkeypatch):

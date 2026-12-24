@@ -32,7 +32,6 @@
           packages = {
             default = config.packages.whatsnew;
             whatsnew = pkgs.callPackage ./package { };
-            screenshots = pkgs.callPackage ./docs/screenshots.nix { inherit (config.packages) whatsnew; };
           };
         };
 

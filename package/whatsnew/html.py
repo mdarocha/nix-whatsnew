@@ -2,8 +2,7 @@
 
 from html import escape
 
-from whatsnew.compare import outline
-from whatsnew.report import ADDED, CHANGED, REMOVED, count, format_summary
+from whatsnew.entries import ADDED, CHANGED, REMOVED, count, format_summary
 
 WIDTH = 120
 CLASSES = {ADDED: "added", REMOVED: "removed", CHANGED: "changed"}
@@ -65,5 +64,5 @@ def render_part(part):
 
 
 def render(report):
-    parts = map(render_part, outline(report, WIDTH))
+    parts = map(render_part, report.outline(WIDTH))
     return "\n".join(['<div class="whatsnew">', *parts, "</div>"]) + "\n"

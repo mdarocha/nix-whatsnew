@@ -19,7 +19,7 @@ def test_outputs_sources_and_unversioned_names_are_left_out(tmp_path):
 
 
 def test_versions(tmp_path):
-    old = ["cat-1.0.drv", "cat-2.0.drv", "toy-0-unstable-2026-12-01.drv"]
+    old = ["unrelated output", "cat-1.0.drv", "cat-2.0.drv", "toy-0-unstable-2026-12-01.drv"]
     new = ["cat-2.0.drv", "cat-3.0-go-modules.drv", "toy-0-unstable-2026-12-08.drv"]
     assert compare(tmp_path, old, new) == {
         "cat": (["1.0"], ["3.0"]),

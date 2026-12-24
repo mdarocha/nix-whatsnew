@@ -1,77 +1,8 @@
-import re
 from dataclasses import dataclass, field
-from os.path import commonprefix
 from pathlib import Path
-from typing import NamedTuple
 
-from rich.style import Style
-from rich.text import Text
-
-
-class Kind(NamedTuple):
-    marker: str
-    color: str
-    emoji: str
-
-
-ADDED = Kind("+", "green", "🟢")
-REMOVED = Kind("-", "red", "🔴")
-CHANGED = Kind("~", "yellow", "🟡")
-
-CODE_SPAN = re.compile(r"`([^`]+)`")
-
-
-@dataclass
-class Entry:
-    kind: Kind
-    name: str
-    detail: Text = field(default_factory=Text)
-    links: list = field(default_factory=list)
-    url: str | None = None
-    description: str | None = None
-    # How many other options changed in the same way.
-    more: int = 0
-    lines: list = field(default_factory=list)
-    # What a model says about the change.
-    summary: list = field(default_factory=list)
-
-    def title(self):
-        title = Text.assemble(
-            (self.kind.marker, f"bold {self.kind.color}"), " ", (self.name, Style(bold=True, link=self.url))
-        )
-        if self.more:
-            title.append(f" and {self.more} more", "dim")
-        return title
-
-
-def format_summary(line, format_text, format_code):
-    """Formats a line in which the model marks code with backticks."""
-    parts = CODE_SPAN.split(line)
-    return "".join(format_code(part) if index % 2 else format_text(part) for index, part in enumerate(parts))
-
-
-def count(entries):
-    return sum(1 + entry.more for entry in entries)
-
-
-@dataclass
-class Section:
-    title: str
-    entries: list
-    # Whether the entries line up in columns.
-    aligned: bool = True
-
-    @property
-    def count(self):
-        return count(self.entries)
-
-    @property
-    def summarized(self):
-        return [entry for entry in self.entries if entry.summary]
-
-    @property
-    def rest(self):
-        return [entry for entry in self.entries if not entry.summary]
+from whatsnew.changes import input_section, package_section
+from whatsnew.options import option_section
 
 
 @dataclass
@@ -81,10 +12,8 @@ class Comparison:
     old: dict | None
     new: dict | None
     name: str | None = None
-    # What to read the old and new store paths from, see `list_closure`.
+    # What to read the old and new store paths from, see `read_closure`.
     closures: tuple[Path | None, Path | None] = (None, None)
-    # Lines by the name of the package.
-    package_summaries: dict = field(default_factory=dict)
 
     @property
     def problem(self):
@@ -92,14 +21,30 @@ class Comparison:
         if self.old and self.new:
             return None
         side = "new" if self.old else "old"
-        return f"The {side} generation was built without whatsnew, so there is nothing to compare."
+        return f"Nothing to compare, because the {side} configuration is missing or doesn't use whatsnew."
+
+    @property
+    def packages(self):
+        return package_section(self.old["packages"], self.new["packages"])
+
+    def options(self, width):
+        return option_section(self.old["options"], self.new["options"], width)
+
+
+@dataclass
+class Part:
+    """A part of the report, under the name of a configuration if there are several."""
+
+    name: str | None = None
+    message: str | None = None
+    sections: list = field(default_factory=list)
 
 
 @dataclass
 class Report:
     comparisons: list
-    # Lines by the name of the input.
-    input_summaries: dict = field(default_factory=dict)
+    # What a model says, as lines by `Update`.
+    summaries: dict = field(default_factory=dict)
 
     @property
     def comparable(self):
@@ -107,19 +52,26 @@ class Report:
 
     @property
     def inputs(self):
-        """The old and new flake inputs, which configurations of one flake share."""
-        for comparison in self.comparable:
-            return comparison.old["inputs"], comparison.new["inputs"]
-        return {}, {}
+        """The changed flake inputs, which configurations of one flake share."""
+        if not self.comparable:
+            return input_section({}, {})
+        first = self.comparable[0]
+        return input_section(first.old["inputs"], first.new["inputs"])
 
+    def outline(self, width):
+        """Returns the parts to show, without repeating what configurations share. Cuts text to the width."""
+        inputs = self.inputs
+        parts = [Part(sections=[inputs])] if inputs.entries else []
+        for comparison in self.comparisons:
+            if comparison.problem:
+                parts.append(Part(comparison.name, comparison.problem))
+                continue
 
-def change_kind(old, new):
-    if old is None:
-        return ADDED
-    return REMOVED if new is None else CHANGED
+            sections = [section for section in (comparison.packages, comparison.options(width)) if section.entries]
+            message = None if sections else "No other changes." if inputs.entries else "No changes."
+            parts.append(Part(comparison.name, message, sections))
 
-
-def transition(old, new):
-    """Highlights the part of `new` that differs, starting at a component boundary."""
-    shared = re.match(r"(.*[.\-])?", commonprefix([old, new])).end()
-    return Text.assemble((old, "dim"), (" → ", "dim"), new[:shared], (new[shared:], "bold green"))
+        unused = dict(self.summaries)
+        for entry in (entry for part in parts for section in part.sections for entry in section.entries):
+            entry.summary = unused.pop(entry.update, [])
+        return parts

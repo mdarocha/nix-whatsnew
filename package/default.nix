@@ -1,6 +1,7 @@
 {
   lib,
   callPackage,
+  gitMinimal,
   python3Packages,
 }:
 
@@ -20,7 +21,10 @@ python3Packages.buildPythonApplication {
 
   build-system = [ python3Packages.setuptools ];
   dependencies = [ python3Packages.rich ];
-  nativeCheckInputs = [ python3Packages.pytestCheckHook ];
+  nativeCheckInputs = [
+    gitMinimal
+    python3Packages.pytestCheckHook
+  ];
 
   makeWrapperArgs = [
     "--set-default"

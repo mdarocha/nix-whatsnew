@@ -123,6 +123,8 @@ Compare any two generations that have a manifest:
 nix run github:mdarocha/nix-whatsnew -- /run/current-system /nix/var/nix/profiles/system
 ```
 
+Each can also be a `whatsnew.json` that you copied from a generation, for example from another machine. To [summarize](#summaries) flake inputs as well, `whatsnew` then needs the old store paths: save what `nix-store --query --requisites <generation>` prints, and pass the file with `--old-closure`.
+
 `--html <file>` also saves the report as an unstyled HTML fragment, to embed in a page.
 
 ## Summaries

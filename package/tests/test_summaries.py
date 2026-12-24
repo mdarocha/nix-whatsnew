@@ -46,7 +46,7 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
     assert output.index("cat  1.0 → 2.0") < output.index("│ • Purrs now.") < output.index("+ dog")
     assert summarizer.request == {
         "packages": [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}],
-        "inputs": {"updates": []},
+        "inputs": {"updates": [], "systems": [], "listed": ["cat", "dog"]},
     }
 
 
@@ -80,9 +80,12 @@ def test_escape_sequences_are_dropped(whatsnew, summarizer):
     assert "fine" in output
 
 
-def test_failure_is_reported(whatsnew, summarizer):
-    summarizer.path.write_text("#!/bin/sh\nexit 1\n")
-    assert "The updates could not be summarized." in whatsnew(packages("1.0"), packages("2.0"))
+@pytest.mark.parametrize("script", ["#!/bin/sh\nexit 1\n", "#!/bin/sh\necho oops\n", "#!/nowhere\n"])
+def test_failure_does_not_lose_the_report(whatsnew, summarizer, script):
+    summarizer.path.write_text(script)
+    output = whatsnew(packages("1.0"), packages("2.0"))
+    assert "The updates could not be summarized." in output
+    assert "cat  1.0 → 2.0" in output
 
 
 def test_nothing_is_said_without_a_model(whatsnew):

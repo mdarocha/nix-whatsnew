@@ -2,8 +2,8 @@ from datetime import UTC, datetime
 
 from rich.text import Text
 
+from whatsnew.entries import CHANGED, Entry, Section, Update, change_kind, transition
 from whatsnew.links import input_links, input_repository, package_links
-from whatsnew.report import CHANGED, Entry, Section, change_kind, transition
 
 SHORT_REV_LENGTH = 7
 
@@ -17,40 +17,40 @@ def changed_entries(old, new, make_entry, is_changed):
 
 
 def input_label(locked):
-    # Only Git revisions have one; other inputs are known by their date or hash.
-    label = locked.get("rev", locked["narHash"].removeprefix("sha256-"))[:SHORT_REV_LENGTH]
+    # Only Git revisions have one, and Nix can leave out the hash of those.
+    label = (locked.get("rev") or locked["narHash"].removeprefix("sha256-"))[:SHORT_REV_LENGTH]
     if "lastModified" not in locked:
         return label
     return f"{label} ({datetime.fromtimestamp(locked['lastModified'], UTC).date()})"
 
 
 def input_entry(name, old, new):
-    detail = transition(input_label(old), input_label(new)) if old and new else Text(input_label(new or old))
-    return Entry(change_kind(old, new), name, detail, input_links(old, new), input_repository(new or old))
+    entry = Entry(change_kind(old, new), name, links=input_links(old, new), url=input_repository(new or old))
+    if old and new:
+        entry.detail = transition(input_label(old), input_label(new))
+        entry.update = Update(name, old.get("rev"), new.get("rev"))
+    else:
+        entry.detail = Text(input_label(new or old))
+    return entry
 
 
-def make_section(title, entries, summaries):
-    for entry in entries:
-        entry.summary = summaries.get(entry.name, [])
-    return Section(title, entries)
-
-
-def input_section(old, new, summaries):
-    return make_section("Flake inputs", changed_entries(old, new, input_entry, lambda a, b: a != b), summaries)
+def input_section(old, new):
+    return Section("Flake inputs", changed_entries(old, new, input_entry, lambda a, b: a != b))
 
 
 def package_entry(name, old, new):
     package = new or old
-    links = package_links(old, new)
-
-    if old and new:
+    entry = Entry(change_kind(old, new), name, links=package_links(old, new), url=package["homepage"])
+    if entry.kind is not CHANGED:
+        entry.detail = Text(package["version"])
+        entry.description = " ".join((package["description"] or "").split())
+    elif old["version"] != new["version"]:
+        entry.detail = transition(old["version"], new["version"])
+        entry.update = Update(name, old["version"], new["version"])
+    else:
         # Plugins built from a branch can keep a constant version such as `scm-5`.
-        key = "rev" if old["version"] == new["version"] else "version"
-        before, after = (side[key][:SHORT_REV_LENGTH] if key == "rev" else side[key] for side in (old, new))
-        return Entry(CHANGED, name, transition(before, after), links, package["homepage"])
-
-    detail = Text(package["version"])
-    return Entry(change_kind(old, new), name, detail, links, package["homepage"], package["description"])
+        entry.detail = transition(*(side["rev"][:SHORT_REV_LENGTH] for side in (old, new)))
+    return entry
 
 
 def package_changed(old, new):
@@ -60,5 +60,5 @@ def package_changed(old, new):
     return bool(old["rev"] and new["rev"] and old["rev"] != new["rev"])
 
 
-def package_section(old, new, summaries):
-    return make_section("Packages", changed_entries(old, new, package_entry, package_changed), summaries)
+def package_section(old, new):
+    return Section("Packages", changed_entries(old, new, package_entry, package_changed))

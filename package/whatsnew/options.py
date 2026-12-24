@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from rich.text import Text
 
-from whatsnew.report import ADDED, CHANGED, Entry, Section, change_kind
+from whatsnew.entries import ADDED, CHANGED, Entry, Section, change_kind
 
 MAX_DIFF_LINES = 8
 MIN_TEXT_WIDTH = 20
@@ -24,7 +24,7 @@ def merge_definitions(values):
         return [item for value in values for item in value]
     if all(isinstance(value, str) for value in values):
         return "\n".join(values)
-    return values
+    return values[0] if all(value == values[0] for value in values) else values
 
 
 def show(value):
@@ -49,11 +49,17 @@ def fit(text, width):
     return line
 
 
-def diff_lines(old, new):
-    old_lines, new_lines = (
-        [show(item) for item in value] if isinstance(value, list) else show(value).splitlines() for value in (old, new)
-    )
-    changes = difflib.unified_diff(old_lines, new_lines, n=0, lineterm="")
+def split_lines(value, width):
+    if isinstance(value, list):
+        return [line for item in value for line in split_lines(item, width)]
+    if isinstance(value, dict) and len(show(value)) > width:
+        # Says more than the outer braces when only some lines fit.
+        return json.dumps(value, ensure_ascii=False, indent=2).splitlines()[1:-1]
+    return show(value).splitlines()
+
+
+def diff_lines(old, new, width):
+    changes = difflib.unified_diff(split_lines(old, width), split_lines(new, width), n=0, lineterm="")
     return [line for line in list(changes)[2:] if not line.startswith("@@")]
 
 
@@ -70,7 +76,7 @@ def describe_change(old, new, width):
         inline = Text.assemble((show_short(old), "red"), (" → ", "dim"), (show_short(new), "green"))
         return inline if inline.cell_len <= width else None
 
-    lines = diff_lines(old, new)
+    lines = diff_lines(old, new, width)
     if len(lines) <= MAX_DIFF_LINES:
         return None
 
@@ -79,7 +85,7 @@ def describe_change(old, new, width):
 
 
 def diff(old, new, width):
-    lines = diff_lines(old, new)
+    lines = diff_lines(old, new, width)
     shown = []
     for line in lines[:MAX_DIFF_LINES]:
         text = fit(f"{line[0]} {line[1:]}", width)

@@ -2,7 +2,6 @@
 
 import json
 import os
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -78,6 +77,6 @@ def publish(markdown):
 
     try:
         post_comment(pull_request, markdown)
-    except urllib.error.URLError as error:
+    except OSError as error:
         # Pull requests from forks get a token that can't write.
         warn(f"Could not comment on the pull request: {error}")

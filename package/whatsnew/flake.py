@@ -3,6 +3,7 @@
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -33,8 +34,23 @@ else
 """
 
 
+class FlakeError(Exception):
+    """Says why the configurations of a flake can't be compared."""
+
+
 def run(*command, cwd=None):
-    return subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    try:
+        return subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    except subprocess.CalledProcessError as error:
+        raise FlakeError(f"{command[0]} failed, see above") from error
+
+
+def find_commit(directory, revision):
+    command = ["git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"]
+    result = subprocess.run(command, cwd=directory, stdout=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        raise FlakeError(f"{revision} is not in the checkout. For actions/checkout, set fetch-depth to 2.")
+    return result.stdout.strip()
 
 
 def nix_string(value):
@@ -49,7 +65,7 @@ def evaluate(flake, function):
 def at_revision(directory, revision):
     """Returns the reference of the flake in a directory at an older revision of its repository."""
     root = run("git", "rev-parse", "--show-toplevel", cwd=directory)
-    parameters = {"rev": run("git", "rev-parse", "--verify", f"{revision}^{{commit}}", cwd=directory)}
+    parameters = {"rev": find_commit(directory, revision)}
     if subdirectory := run("git", "rev-parse", "--show-prefix", cwd=directory).rstrip("/"):
         parameters["dir"] = subdirectory
     if run("git", "rev-parse", "--is-shallow-repository", cwd=directory) == "true":
@@ -78,14 +94,15 @@ def compare_flake(directory, revision):
     configurations = sorted(set().union(*map(list_configurations, sides)), key=lambda pair: pair[1])
 
     with ThreadPoolExecutor(PARALLEL_EVALUATIONS) as pool:
-        results = list(
-            pool.map(lambda job: read_configuration(*job), [(side, pair) for pair in configurations for side in sides])
-        )
+        old, new = [pool.map(partial(read_configuration, side), configurations) for side in sides]
 
     comparisons = [
-        Comparison(old, new, name, (old_derivation, new_derivation))
-        for (_, name), (old, old_derivation), (new, new_derivation) in zip(
-            configurations, results[::2], results[1::2], strict=True
+        Comparison(old_manifest, new_manifest, name, (old_derivation, new_derivation))
+        for (_, name), (old_manifest, old_derivation), (new_manifest, new_derivation) in zip(
+            configurations, old, new, strict=True
         )
+        if old_manifest or new_manifest
     ]
-    return [comparison for comparison in comparisons if comparison.old or comparison.new]
+    if not comparisons:
+        raise FlakeError("no configuration of the flake has whatsnew enabled")
+    return comparisons

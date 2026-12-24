@@ -24,6 +24,25 @@ def test_list_shows_only_changed_items(whatsnew):
     assert " 80\n" not in output
 
 
+def test_change_in_a_long_list_item_is_visible(whatsnew):
+    old, new = ({"rule": "x" * 200, "port": port} for port in (80, 8080))
+    output = whatsnew(options(rules=[[old]]), options(rules=[[new]]))
+    assert '-   "port": 80\n' in output
+    assert '+   "port": 8080\n' in output
+    assert 'rule"' not in output
+
+
+def test_lines_of_a_list_item_are_compared(whatsnew):
+    output = whatsnew(options(scripts=[["eat\nnap"]]), options(scripts=[["eat\npurr"]]))
+    assert "- nap\n" in output
+    assert "+ purr\n" in output
+    assert "eat" not in output
+
+
+def test_equal_definitions_are_shown_once(whatsnew):
+    assert "+ cat.enable  true\n" in whatsnew(options(), options(cat__enable=[True, True]))
+
+
 def test_long_text_shows_line_counts(whatsnew):
     old, new = ("\n".join(f"{word} {number}" for number in range(20)) for word in ("old", "new"))
     assert "~ script  +20 -20 lines" in whatsnew(options(script=[old]), options(script=[new]))

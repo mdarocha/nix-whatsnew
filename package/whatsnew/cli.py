@@ -4,12 +4,22 @@ import sys
 from pathlib import Path
 
 from whatsnew import github, html
-from whatsnew.flake import compare_flake
+from whatsnew.flake import FlakeError, compare_flake
 from whatsnew.manifest import load_manifest
 from whatsnew.markdown import render
 from whatsnew.report import Comparison, Report
-from whatsnew.summaries import add_summaries
+from whatsnew.summaries import request_summaries
 from whatsnew.terminal import console, print_report
+
+# What shells report for a program that Ctrl-C stopped.
+INTERRUPTED = 130
+
+
+def existing_path(text):
+    path = Path(text)
+    if not path.exists():
+        raise argparse.ArgumentTypeError(f"{path} doesn't exist")
+    return path
 
 
 def parse_arguments():
@@ -19,15 +29,17 @@ def parse_arguments():
         "Compares two generations, or without them every configuration of a flake with an older revision. "
         "In GitHub Actions, it also writes the job summary and comments on the pull request.",
     )
-    parser.add_argument("old", type=Path, nargs="?", help="generation to compare from, or its whatsnew.json")
-    parser.add_argument("new", type=Path, nargs="?", help="generation to compare to, or its whatsnew.json")
+    parser.add_argument("old", type=existing_path, nargs="?", help="generation to compare from, or its whatsnew.json")
+    parser.add_argument("new", type=existing_path, nargs="?", help="generation to compare to, or its whatsnew.json")
     parser.add_argument(
         "--old-closure",
-        type=Path,
+        type=existing_path,
         metavar="FILE",
         help="list of the store paths of the old generation, for when it's gone (`nix-store --query --requisites`)",
     )
-    parser.add_argument("--flake", type=Path, default=".", help="directory of the flake (default: the current one)")
+    parser.add_argument(
+        "--flake", type=existing_path, default=".", help="directory of the flake (default: the current one)"
+    )
     parser.add_argument(
         "--base",
         help="revision to compare the flake with (default: HEAD, or in GitHub Actions its first parent, "
@@ -62,26 +74,25 @@ def find_comparisons(arguments):
 def summarize(report):
     try:
         with console.status("Summarizing updates (Ctrl-C to skip)", spinner="dots"):
-            succeeded = add_summaries(report)
+            return request_summaries(report)
     except KeyboardInterrupt:
-        return
-
-    if not succeeded:
+        pass
+    except (OSError, subprocess.SubprocessError, ValueError):
         console.print("\n  The updates could not be summarized.", style="dim")
+    return {}
 
 
 def main():
     arguments = parse_arguments()
     try:
-        comparisons = find_comparisons(arguments)
-    except subprocess.CalledProcessError as error:
-        sys.exit(f"error: {error.cmd[0]} failed, see above")
-    if not comparisons:
-        sys.exit("error: no configuration of the flake has whatsnew enabled")
+        report = Report(find_comparisons(arguments))
+    except FlakeError as error:
+        sys.exit(f"error: {error}")
+    except KeyboardInterrupt:
+        sys.exit(INTERRUPTED)
 
-    report = Report(comparisons)
     if not arguments.no_summary:
-        summarize(report)
+        report.summaries = summarize(report)
 
     print_report(report)
 

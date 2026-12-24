@@ -1,5 +1,6 @@
 from conftest import make_package
 
+from whatsnew.entries import Update
 from whatsnew.html import render
 from whatsnew.report import Comparison, Report
 
@@ -15,9 +16,9 @@ def manifest(version, homepage, sound):
 def test_report():
     old = manifest("1.0", "https://example.org", "meow")
     new = manifest("2.0", "https://example.org", "purr")
-    comparison = Comparison(old, new, package_summaries={"cat": ["`<purrs>` <b>now</b>."]})
+    summaries = {Update("cat", "1.0", "2.0"): ["`<purrs>` <b>now</b>."]}
 
-    assert render(Report([comparison])) == (
+    assert render(Report([Comparison(old, new)], summaries)) == (
         '<div class="whatsnew">\n'
         "<h3>Packages (1)</h3>\n<ul>\n"
         '<li class="changed"><a href="https://example.org">cat</a> <code>1.0 → 2.0</code>'
@@ -32,7 +33,7 @@ def test_report():
 
 
 def test_nothing_to_compare():
-    assert "built without whatsnew" in render(Report([Comparison(None, manifest("1.0", None, "meow"))]))
+    assert "Nothing to compare" in render(Report([Comparison(None, manifest("1.0", None, "meow"))]))
 
 
 def test_only_web_links():
