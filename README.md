@@ -19,6 +19,8 @@ The images show the output for the [example data](docs/example). In a pull reque
 
 The NixOS or Home Manager module saves a manifest, `whatsnew.json`, in every generation. `whatsnew` compares the manifests of two generations, so it doesn't evaluate or build either of them.
 
+For a file from your flake, or one generated with `pkgs.writeText`, `pkgs.formats` or similar, the manifest has a hash of the contents. The report then only says that the contents changed. To see which settings of a generated file changed, define them as options.
+
 The packages in a manifest are the installed ones, and those in the `package` option and the package lists of enabled modules, such as `services.nginx.package` or the plugins of nixvim. Package lists in options that your flake declares count too. Add what a wrapper hides with `whatsnew.packages`, or give the wrapper the version and `meta` of the package it runs.
 
 ## Setup

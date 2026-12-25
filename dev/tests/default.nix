@@ -105,6 +105,7 @@ in
             "+ nginx "
             "~ networking.hostName  old → new"
             "~ environment.etc.note.source  note.txt → nixos/new.nix"
+            "~ environment.etc.generated.source  <generated> contents changed"
             "+ services.nginx.enable  true"
             "~ cat.sound  meow → purr"
           ];
@@ -135,8 +136,11 @@ in
           present = [
             "- hello "
             "~ programs.git.settings.user.name  Tom → Felix"
+            ''~ home.file."cat.json".source  <cat.json> contents changed''
           ];
           absent = [
+            # Only the version and store path of a package in it differ.
+            "bowl.json"
             "home.packages"
             "whatsnew."
           ];
