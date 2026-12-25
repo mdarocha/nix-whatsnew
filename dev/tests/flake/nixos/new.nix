@@ -13,6 +13,7 @@
   environment = {
     etc = {
       note.source = ./new.nix;
+      generated.source = pkgs.writeText "generated" "new";
       ignored.text = "new";
     };
     systemPackages = [ pkgs.hello ];

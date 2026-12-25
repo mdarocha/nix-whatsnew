@@ -25,10 +25,29 @@ let
   shortHash =
     path: builtins.substring (builtins.stringLength "${builtins.storeDir}/") 8 (toString path);
 
+  # Rebuilds move store paths and versions without changing the configuration.
+  stripStorePaths =
+    text:
+    lib.concatMapStrings (
+      part: if isList part then "<${(builtins.parseDrvName (lib.head part)).name}>" else part
+    ) (builtins.split "${builtins.storeDir}/[0-9a-z]{32}-([^/[:space:]\"'\\:]+)" text);
+
+  # `writeText` and its variants keep the contents in `text`, and the generators
+  # of `pkgs.formats` in `value`. Others are only known once they're built.
+  serializeDerivation =
+    derivation:
+    let
+      name = "<${lib.getName derivation}>";
+      attrs = derivation.drvAttrs or { };
+      contents = attrs.text or attrs.value or null;
+      hash = builtins.hashString "sha256" (stripStorePaths (builtins.toJSON contents));
+    in
+    if contents == null then name else "${name} (${builtins.substring 0 8 hash})";
+
   serialize =
     value:
     if isDerivation value then
-      "<${lib.getName value}>"
+      serializeDerivation value
     else if isFunction value then
       "<function>"
     else if builtins.isPath value && isInFlake value then
