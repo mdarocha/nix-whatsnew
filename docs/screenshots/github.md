@@ -23,8 +23,8 @@
 | 🟡 | [forgejo](https://forgejo.org) | `17.0.2 → 17.0.3` | [changelog](https://codeberg.org/forgejo/forgejo/releases/tag/v17.0.3) · [changes](https://codeberg.org/forgejo/forgejo/compare/v17.0.2...v17.0.3) |
 | 🟢 | [homeassistant](https://home-assistant.io/) | `2026.12.2` | [changelog](https://github.com/home-assistant/core/releases/tag/2026.12.2) · Open source home automation that puts local control and privacy first |
 | 🟡 | [immich](https://immich.app/) | `3.4.2 → 3.4.3` | [changelog](https://github.com/immich-app/immich/releases/tag/v3.4.3) · [changes](https://github.com/immich-app/immich/compare/v3.4.2...v3.4.3) |
-| 🟡 | [linux](https://www.kernel.org/) | `6.18.66 → 6.18.68` | [homepage](https://www.kernel.org/) |
-| 🟡 | [nginx](https://nginx.org) | `1.30.8 → 1.30.9` | [homepage](https://nginx.org) |
+| 🟡 | [linux](https://www.kernel.org/) | `6.18.66 → 6.18.68` |  |
+| 🟡 | [nginx](https://nginx.org) | `1.30.8 → 1.30.9` |  |
 
 </details>
 
@@ -35,13 +35,16 @@
   ```diff
   + 8123
   ```
-- 🟡 `services.forgejo.settings.service.DISABLE_REGISTRATION` `false → true`
-- 🟢 `services.home-assistant.enable` `true`
 - 🟡 `services.nginx.virtualHosts."git.example.org".locations."/".proxyPass`
   ```diff
   - http://localhost:3000
   + http://unix:/run/forgejo/forgejo.sock
   ```
-- 🟡 `time.timeZone` `Europe/London → Europe/Warsaw`
+
+|  | Option | Value |
+| - | - | - |
+| 🟡 | `services.forgejo.settings.service.DISABLE_REGISTRATION` | `false → true` |
+| 🟢 | `services.home-assistant.enable` | `true` |
+| 🟡 | `time.timeZone` | `Europe/London → Europe/Warsaw` |
 
 </details>
