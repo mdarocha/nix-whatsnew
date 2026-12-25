@@ -1,7 +1,7 @@
 from conftest import make_input, make_package
 
 from whatsnew.entries import Update
-from whatsnew.markdown import code, escape, render
+from whatsnew.markdown import MAX_GROUP_SIZE, code, escape, render
 from whatsnew.report import Comparison, Report
 
 
@@ -12,11 +12,11 @@ def manifest(**parts):
 def test_report():
     old = manifest(
         packages={"cat": make_package("1.0", changelog="https://example.org/log"), "dog": make_package("1|0")},
-        options={"cat.sound": ["meow"], "cat.toys": [["ball"]]},
+        options={"cat.sound": ["meow"], "cat.toys": [["ball"]], "cat.age": [1]},
     )
     new = manifest(
         packages={"cat": make_package("2.0", changelog="https://example.org/log"), "dog": make_package("1|1")},
-        options={"cat.sound": ["purr"], "cat.toys": [["ball", "mouse"]]},
+        options={"cat.sound": ["purr"], "cat.toys": [["ball", "mouse"]], "cat.age": [2]},
     )
     summaries = {Update("cat", "1.0", "2.0"): ["Purrs now.", "`nap_time` *moved*."]}
 
@@ -32,14 +32,59 @@ def test_report():
         "| - | - | - | - |\n"
         "| 🟡 | `dog` | `1\\|0 → 1\\|1` |  |\n\n"
         "</details>\n\n"
-        "<details>\n<summary><b>Options</b> (2)</summary>\n\n"
-        "- 🟡 `cat.sound` `meow → purr`\n"
+        "<details>\n<summary><b>Options</b> (3)</summary>\n\n"
         "- 🟡 `cat.toys`\n"
         "  ```diff\n"
         "  + mouse\n"
         "  ```\n\n"
+        "|  | Option | Value |\n"
+        "| - | - | - |\n"
+        "|  | **`cat`** |  |\n"
+        "| 🟡 | `age` | `1 → 2` |\n"
+        "| 🟡 | `sound` | `meow → purr` |\n\n"
         "</details>\n"
     )
+
+
+def option_rows(*names):
+    page = render(Report([Comparison(manifest(), manifest(options={name: [1] for name in names}))]))
+    return [line.split(" | ")[1] for line in page.splitlines() if line.startswith("| ")][2:]
+
+
+def test_many_options_are_grouped_by_the_start_of_their_names():
+    cats = [f'cats."tom.cat".toy{index:02}' for index in range(MAX_GROUP_SIZE)]
+    dogs = [f"dogs.rex.bone{index}" for index in range(2)]
+
+    assert option_rows(*cats, *dogs, "dogs.max.bone", "zoo.open") == [
+        "`zoo.open`",
+        '**`cats."tom.cat"`**',
+        *(f"`toy{index:02}`" for index in range(MAX_GROUP_SIZE)),
+        "**`dogs`**",
+        "`max.bone`",
+        "`rex.bone0`",
+        "`rex.bone1`",
+    ]
+
+
+def test_only_diffs_need_no_table():
+    old, new = (manifest(options={"cat.toys": [toys]}) for toys in (["ball"], ["mouse"]))
+    page = render(Report([Comparison(old, new)]))
+    assert "- 🟡 `cat.toys`\n  ```diff\n  - ball\n  + mouse\n  ```\n\n</details>" in page
+    assert "| Option |" not in page
+
+
+def test_single_option_keeps_its_whole_name():
+    assert option_rows("cat.sound") == ["`cat.sound`"]
+
+
+def test_option_above_many_others_is_grouped_with_them():
+    below = [f"cat.toys.ball{index:02}" for index in range(MAX_GROUP_SIZE)]
+    assert option_rows("cat.toys", *below)[:3] == ["**`cat`**", "`toys`", "`toys.ball00`"]
+
+
+def test_homepage_is_linked_once():
+    new = manifest(packages={"cat": make_package("1.0", homepage="https://example.org")})
+    assert render(Report([Comparison(manifest(), new)])).count("https://example.org") == 1
 
 
 def test_unchanged_configuration():
