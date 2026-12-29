@@ -28,6 +28,18 @@ class Update(NamedTuple):
     new: str
 
 
+class SummaryLine(NamedTuple):
+    """What a model says about an update."""
+
+    text: str
+    kind: str = "change"
+    # The configurations it is about, empty for all of them.
+    systems: list = []
+
+
+LABELS = {"action": "Action needed", "security": "Security", "breaking": "Breaking"}
+
+
 @dataclass
 class Entry:
     kind: Kind
@@ -40,7 +52,7 @@ class Entry:
     more: int = 0
     lines: list = field(default_factory=list)
     update: Update | None = None
-    # What a model says about the update.
+    # Holds `SummaryLine`s.
     summary: list = field(default_factory=list)
 
     def title(self):
@@ -52,10 +64,16 @@ class Entry:
         return title
 
 
-def format_summary(line, format_text, format_code):
-    """Formats a line in which the model marks code with backticks."""
-    parts = CODE_SPAN.split(line)
-    return "".join(format_code(part) if index % 2 else format_text(part) for index, part in enumerate(parts))
+def format_summary(line, format_text, format_code, format_label):
+    """Formats a line in which the model marks code with backticks. Returns its parts."""
+    parts = [
+        format_code(part) if index % 2 else format_text(part) for index, part in enumerate(CODE_SPAN.split(line.text))
+    ]
+    if line.kind in LABELS:
+        parts[:0] = [format_label(LABELS[line.kind]), " "]
+    if line.systems:
+        parts.append(format_text(f" ({', '.join(line.systems)})"))
+    return parts
 
 
 def count(entries):

@@ -16,8 +16,17 @@ def link(text, url):
 
 
 def render_summary(lines):
-    items = (format_summary(line, escape, lambda code: f"<code>{escape(code)}</code>") for line in lines)
-    return f'<ul class="summary">{"".join(f"<li>{item}</li>" for item in items)}</ul>'
+    items = (
+        f'<li class="{line.kind}">'
+        + "".join(
+            format_summary(
+                line, escape, lambda code: f"<code>{escape(code)}</code>", lambda label: f"<strong>{label}:</strong>"
+            )
+        )
+        + "</li>"
+        for line in lines
+    )
+    return f'<ul class="summary">{"".join(items)}</ul>'
 
 
 def render_entry(entry):

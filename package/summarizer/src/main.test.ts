@@ -19,6 +19,21 @@ interface ChatRequest {
   tools: unknown[];
 }
 
+const SYSTEM = {
+  name: "home",
+  modules: ["services.cat"],
+  options: { "boot.cat.door.sizes": "[1]", "fish.kind": "cod" },
+  moduleFiles: [],
+  drivers: [],
+  closure: {},
+};
+const LINE = {
+  reason: "cat",
+  quote: "New purr",
+  kind: "change",
+  text: "Purrs now.",
+};
+
 let server: Bun.Server<undefined>;
 let home: string;
 let answer: unknown;
@@ -58,13 +73,13 @@ beforeAll(() => {
     port: 0,
     routes: {
       "/changelog": () =>
-        new Response("<h2>2.0</h2><p>New purr.</p><h2>1.0</h2>First.", {
-          headers: { "content-type": "text/html" },
-        }),
-      "/releases/tag/2.0": () => new Response("# 2.0\nNew purr."),
-      "/releases": () =>
-        new Response("[2.0]\nNew purr.\n[1.5]\nNew meow.\n[1.0]\nFirst."),
-      "/long": () => new Response(`# 2.0\n${"Purr. ".repeat(15_000)}`),
+        new Response(
+          "<h2>2.0</h2><p>New purr. Set boot.cat.door.sizes.</p><h2>1.0</h2>First.",
+          {
+            headers: { "content-type": "text/html" },
+          },
+        ),
+      "/long": () => new Response(`# 2.0\n${"- New purr.\n".repeat(1_000)}`),
       "/v1/snapshot": () => new Response("denied", { status: 403 }),
       "/v1/chat/completions": async (request) => {
         requests.push((await request.json()) as ChatRequest);
@@ -107,17 +122,30 @@ async function logIn({
 function start(
   pages: string[],
   env: Record<string, string> = {},
-  inputs: object = { updates: [] },
+  request: object = {},
 ) {
   const packages = pages.map((page) => ({
     name: "cat",
     old: "1.0",
     new: "2.0",
+    description: null,
     changelog: `${server.url}${page}`,
+    homepage: null,
+    repository: null,
+    revisions: [null, null],
+    systems: [{ name: "home", modules: ["services.cat"] }],
   }));
   return Bun.spawn([process.execPath, PROGRAM], {
     env: { HOME: home, PATH: process.env.PATH, ...env },
-    stdin: new Blob([JSON.stringify({ packages, inputs })]),
+    stdin: new Blob([
+      JSON.stringify({
+        packages,
+        inputs: [],
+        systems: [SYSTEM],
+        listed: ["cat"],
+        ...request,
+      }),
+    ]),
     stderr: "pipe",
   });
 }
@@ -126,24 +154,44 @@ async function summarize(...pages: string[]): Promise<unknown> {
   return JSON.parse(await start(pages).stdout.text())?.packages ?? null;
 }
 
+function sentUpdates(request = 0): Record<string, unknown>[] {
+  return JSON.parse(String(requests[request]!.messages.at(-1)!.content))
+    .updates;
+}
+
 test("asks the smol model of omp about the part between the versions", async () => {
   await logIn();
-  answer = { updates: [{ id: 0, lines: ["Purrs now."] }] };
+  answer = { updates: [{ id: 0, lines: [LINE] }] };
 
-  expect(await summarize("changelog", "missing")).toEqual([["Purrs now."], []]);
+  expect(await summarize("changelog", "missing")).toEqual([
+    [{ kind: "change", text: "Purrs now.", systems: [] }],
+    [],
+  ]);
 
   expect(requests).toHaveLength(1);
   expect(requests[0]!.model).toBe("tabby");
   expect(requests[0]!.tools).toHaveLength(1);
-  expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual([
-    {
-      id: 0,
-      name: "cat",
-      old: "1.0",
-      new: "2.0",
-      changelog: "## 2.0\n\nNew purr.\n\n",
-    },
-  ]);
+  expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual({
+    systems: [
+      {
+        name: "home",
+        enabledModules: "services.cat",
+        configuredOptions: "boot.cat fish.kind",
+      },
+    ],
+    updates: [
+      {
+        id: 0,
+        old: "1.0",
+        new: "2.0",
+        package: "cat",
+        description: null,
+        usedBy: ["home: services.cat"],
+        releaseNotes: "## 2.0\nNew purr. Set boot.cat.door.sizes.",
+        settings: { home: ["boot.cat.door.sizes = [1]"] },
+      },
+    ],
+  });
 });
 
 test("uses Haiku with medium effort unless omp has another smol model", async () => {
@@ -158,72 +206,70 @@ test("uses Haiku with medium effort unless omp has another smol model", async ()
   });
 });
 
-test("asks what the update of an input changes for the systems", async () => {
-  await logIn();
-  answer = { updates: [{ id: 0, lines: ["New toys."] }] };
-  const update = { name: "cats", repository: null, old: null, new: null };
-  const context = {
-    systems: [{ name: "home", packages: ["toy: 1 → 2"], modules: ["cat"] }],
-    listed: ["ball"],
-  };
-
-  const program = start([], {}, { updates: [update], ...context });
-
-  expect(JSON.parse(await program.stdout.text())).toEqual({
-    packages: [],
-    inputs: [["New toys."]],
+test("automatic effort is medium, because only a session can pick one", async () => {
+  await logIn({
+    models: [{ id: "tabby", reasoning: true }],
+    config: { modelRoles: { smol: "cat/tabby:auto" } },
   });
-  expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual({
-    inputs: [{ id: 0, ...update }],
-    ...context,
-  });
+  await summarize("changelog");
+  expect(requests[0]).toMatchObject({ reasoning_effort: "medium" });
 });
 
-test("the page of a release is read with the ones before it", async () => {
+test("lines that quote something else are dropped", async () => {
   await logIn();
-  await summarize("releases/tag/2.0");
-  const [{ changelog }] = JSON.parse(
-    String(requests[0]!.messages.at(-1)!.content),
-  );
-  expect(changelog).toContain("New meow.");
-  expect(changelog).not.toContain("First.");
+  const madeUp = { ...LINE, quote: "Barks at strangers" };
+  answer = { updates: [{ id: 0, lines: [madeUp, LINE] }] };
+  expect(await summarize("changelog")).toEqual([
+    [{ kind: "change", text: "Purrs now.", systems: [] }],
+  ]);
 });
 
-test("long changelogs are sent separately", async () => {
+test("the most urgent lines come first, and a long answer is cut", async () => {
   await logIn();
-  await summarize("long", "long");
-  expect(requests).toHaveLength(2);
-});
-
-test("packages keep their summaries when they need several prompts", async () => {
-  await logIn();
+  const kinds = [
+    "change",
+    "security",
+    "change",
+    "breaking",
+    "action",
+    "change",
+  ];
   answer = {
-    updates: [
-      { id: 0, lines: ["Purrs."] },
-      { id: 8, lines: ["Meows."] },
-    ],
+    updates: [{ id: 0, lines: kinds.map((kind) => ({ ...LINE, kind })) }],
   };
-  const summaries = await summarize(...Array(9).fill("changelog"));
+  const [lines] = (await summarize("changelog")) as { kind: string }[][];
+  expect(lines!.map(({ kind }) => kind)).toEqual([
+    "action",
+    "security",
+    "breaking",
+    "change",
+    "change",
+  ]);
+});
+
+test("updates share a prompt until it is full", async () => {
+  await logIn();
+  answer = { updates: [{ id: 12, lines: [LINE] }] };
+  const summaries = (await summarize(...Array(13).fill("long"))) as unknown[][];
   expect(requests).toHaveLength(2);
-  expect(summaries).toEqual([["Purrs."], ...Array(7).fill([]), ["Meows."]]);
+  expect(sentUpdates(0).length + sentUpdates(1).length).toBe(13);
+  expect(summaries.map((lines) => lines.length)).toEqual([
+    ...Array(12).fill(0),
+    1,
+  ]);
 });
 
 test("answers about other packages are ignored", async () => {
   await logIn();
-  answer = { updates: [{ id: 7, lines: ["Barks."] }] };
+  answer = { updates: [{ id: 7, lines: [LINE] }] };
   expect(await summarize("changelog")).toEqual([[]]);
 });
 
-test("a long answer is cut", async () => {
-  await logIn();
-  answer = { updates: [{ id: 0, lines: ["1", "2", "3", "4", "5", "6"] }] };
-  expect(await summarize("changelog")).toEqual([["1", "2", "3", "4", "5"]]);
-});
-
-test("a malformed answer is no summary", async () => {
+test("a malformed answer is asked for again, and then is no summary", async () => {
   await logIn();
   answer = { updates: "none" };
   expect(await summarize("changelog")).toEqual([[]]);
+  expect(requests).toHaveLength(2);
 });
 
 test("does nothing without omp's settings", async () => {

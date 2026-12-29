@@ -1,6 +1,6 @@
 from conftest import make_package
 
-from whatsnew.entries import Update
+from whatsnew.entries import SummaryLine, Update
 from whatsnew.html import render
 from whatsnew.report import Comparison, Report
 
@@ -16,14 +16,15 @@ def manifest(version, homepage, sound):
 def test_report():
     old = manifest("1.0", "https://example.org", "meow")
     new = manifest("2.0", "https://example.org", "purr")
-    summaries = {Update("cat", "1.0", "2.0"): ["`<purrs>` <b>now</b>."]}
+    summaries = {Update("cat", "1.0", "2.0"): [SummaryLine("`<purrs>` <b>now</b>.", "security")]}
 
     assert render(Report([Comparison(old, new)], summaries)) == (
         '<div class="whatsnew">\n'
         "<h3>Packages (1)</h3>\n<ul>\n"
         '<li class="changed"><a href="https://example.org">cat</a> <code>1.0 → 2.0</code>'
         ' <a href="https://example.org/log">changelog</a>'
-        ' <ul class="summary"><li><code>&lt;purrs&gt;</code> &lt;b&gt;now&lt;/b&gt;.</li></ul></li>\n'
+        ' <ul class="summary"><li class="security"><strong>Security:</strong> <code>&lt;purrs&gt;</code>'
+        " &lt;b&gt;now&lt;/b&gt;.</li></ul></li>\n"
         "</ul>\n"
         "<details>\n<summary>Options (1)</summary>\n<ul>\n"
         '<li class="changed">cat.sound <code>meow → purr</code></li>\n'

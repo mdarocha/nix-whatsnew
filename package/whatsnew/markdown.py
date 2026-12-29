@@ -56,7 +56,9 @@ def render_summarized(entry):
     if details := render_details(entry):
         title += f" · {details}"
 
-    summary = "\n".join(f"> - {format_summary(line, escape, code)}" for line in entry.summary)
+    summary = "\n".join(
+        f"> - {''.join(format_summary(line, escape, code, lambda label: f'**{label}:**'))}" for line in entry.summary
+    )
     return f"{title}\n\n{summary}"
 
 

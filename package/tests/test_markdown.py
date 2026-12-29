@@ -1,6 +1,6 @@
 from conftest import make_input, make_package
 
-from whatsnew.entries import Update
+from whatsnew.entries import SummaryLine, Update
 from whatsnew.markdown import MAX_GROUP_SIZE, code, escape, render
 from whatsnew.report import Comparison, Report
 
@@ -18,7 +18,12 @@ def test_report():
         packages={"cat": make_package("2.0", changelog="https://example.org/log"), "dog": make_package("1|1")},
         options={"cat.sound": ["purr"], "cat.toys": [["ball", "mouse"]], "cat.age": [2]},
     )
-    summaries = {Update("cat", "1.0", "2.0"): ["Purrs now.", "`nap_time` *moved*."]}
+    summaries = {
+        Update("cat", "1.0", "2.0"): [
+            SummaryLine("Purrs now."),
+            SummaryLine("`nap_time` *moved*.", "breaking", ["home"]),
+        ]
+    }
 
     assert render(Report([Comparison(old, new, "home")], summaries)) == (
         "## 📋 What's new\n\n"
@@ -26,7 +31,7 @@ def test_report():
         "#### Packages (2)\n\n"
         "🟡 **`cat`** `1.0 → 2.0` · [changelog](https://example.org/log)\n\n"
         "> - Purrs now.\n"
-        "> - `nap_time` \\*moved\\*.\n\n"
+        "> - **Breaking:** `nap_time` \\*moved\\*. (home)\n\n"
         "<details>\n<summary>1 more</summary>\n\n"
         "|  | Name | Version | Details |\n"
         "| - | - | - | - |\n"
@@ -98,7 +103,10 @@ def test_nothing_is_repeated_for_the_configurations_of_a_flake():
     comparisons = [Comparison(old, new, name) for name in ("home", "work")]
     unchanged = Comparison({**new, "inputs": old["inputs"]}, new, "garden")
 
-    summaries = {Update("cat", "1.0", "2.0"): ["Purrs now."], Update("cats", "a" * 40, "b" * 40): ["New toys."]}
+    summaries = {
+        Update("cat", "1.0", "2.0"): [SummaryLine("Purrs now.")],
+        Update("cats", "a" * 40, "b" * 40): [SummaryLine("New toys.")],
+    }
 
     page = render(Report([*comparisons, unchanged], summaries))
 
