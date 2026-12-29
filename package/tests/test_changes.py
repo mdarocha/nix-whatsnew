@@ -86,3 +86,8 @@ def test_description_stays_on_one_line(whatsnew):
 def test_constant_version_shows_revisions(whatsnew):
     old, new = (make_package("scm-5", rev=rev) for rev in (OLD_REV, NEW_REV))
     assert "~ plugin  aaaaaaa → bbbbbbb" in whatsnew({"packages": {"plugin": old}}, {"packages": {"plugin": new}})
+
+
+def test_constant_version_shows_whole_tags(whatsnew):
+    old, new = (make_package("1.24", rev=rev) for rev in ("refs/tags/1.24.0", "refs/tags/1.24.2"))
+    assert "~ modem  1.24.0 → 1.24.2" in whatsnew({"packages": {"modem": old}}, {"packages": {"modem": new}})

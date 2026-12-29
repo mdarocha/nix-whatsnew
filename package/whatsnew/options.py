@@ -38,6 +38,15 @@ def show_short(value):
     return repo_file[1] if repo_file else text
 
 
+def lacks_hash(old, new):
+    """Whether only one side has a hash of the same file, which doesn't tell if its contents changed.
+
+    Manifests of earlier versions of whatsnew lack the hashes of generated files.
+    """
+    hashed = [bool(REPO_FILE.fullmatch(show(value))) for value in (old, new)]
+    return show_short(old) == show_short(new) and hashed[0] != hashed[1]
+
+
 def summarize(value):
     first, *rest = show_short(value).splitlines()
     return f"{first} … ({len(rest) + 1} lines)" if rest else first
@@ -65,9 +74,8 @@ def diff_lines(old, new, width):
 
 def describe_change(old, new, width):
     """Returns the change on one line, or None when it needs a diff."""
-    old_file, new_file = (REPO_FILE.fullmatch(show(value)) for value in (old, new))
-    if old_file and new_file and old_file[1] == new_file[1]:
-        return Text.assemble((new_file[1], "dim"), " contents changed")
+    if show_short(old) == show_short(new):
+        return Text.assemble((show_short(new), "dim"), " changed")
 
     if isinstance(old, list) and isinstance(new, list):
         return None
@@ -119,7 +127,7 @@ def option_section(old_options, new_options, width):
     for name in names:
         kind = change_kind(old_options.get(name), new_options.get(name))
         old, new = (merge_definitions(side[name]) if name in side else None for side in (old_options, new_options))
-        if kind is CHANGED and old == new:
+        if kind is CHANGED and (old == new or lacks_hash(old, new)):
             continue
 
         shared = kind is CHANGED and REPO_FILE.fullmatch(show(new))
