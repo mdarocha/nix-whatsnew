@@ -107,5 +107,27 @@
         "systems": []
       }
     ]
-  }
+  },
+  "overview": [
+    {
+      "kind": "change",
+      "text": "Home Assistant now starts and its web interface is reachable on TCP port 8123 through the firewall.",
+      "systems": []
+    },
+    {
+      "kind": "change",
+      "text": "New users can no longer sign up on Forgejo, so accounts must be created by an administrator.",
+      "systems": []
+    },
+    {
+      "kind": "change",
+      "text": "Nginx now reaches Forgejo through a Unix socket instead of localhost port 3000.",
+      "systems": []
+    },
+    {
+      "kind": "change",
+      "text": "The system time zone changes to Warsaw, which shifts local times in logs and scheduled jobs.",
+      "systems": []
+    }
+  ]
 }

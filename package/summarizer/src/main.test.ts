@@ -141,6 +141,7 @@ function start(
       JSON.stringify({
         packages,
         inputs: [],
+        configurations: [],
         systems: [SYSTEM],
         listed: ["cat"],
         ...request,
@@ -263,6 +264,32 @@ test("answers about other packages are ignored", async () => {
   await logIn();
   answer = { updates: [{ id: 7, lines: [LINE] }] };
   expect(await summarize("changelog")).toEqual([[]]);
+});
+
+test("changed options are summarized for every configuration", async () => {
+  await logIn();
+  const line = { ...LINE, quote: "cat.enable: true", text: "Adds a cat." };
+  answer = { updates: [{ id: 1, lines: [line] }] };
+  const configurations = ["home", "work"].map((name) => ({
+    name,
+    changes: ["+ cat.enable: true"],
+  }));
+
+  const program = start([], {}, { configurations });
+
+  expect(JSON.parse(await program.stdout.text())).toEqual({
+    packages: [],
+    inputs: [],
+    configurations: [
+      [],
+      [{ kind: "change", text: "Adds a cat.", systems: [] }],
+    ],
+  });
+  expect(sentUpdates()[1]).toEqual({
+    id: 1,
+    configuration: "work",
+    changes: "+ cat.enable: true",
+  });
 });
 
 test("a malformed answer is asked for again, and then is no summary", async () => {

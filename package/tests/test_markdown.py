@@ -1,12 +1,16 @@
 from conftest import make_input, make_package
 
 from whatsnew.entries import SummaryLine, Update
-from whatsnew.markdown import MAX_GROUP_SIZE, code, escape, render
+from whatsnew.markdown import MAX_GROUP_SIZE, code, escape, render_configurations
 from whatsnew.report import Comparison, Report
 
 
 def manifest(**parts):
     return {"inputs": {}, "packages": {}, "options": {}, **parts}
+
+
+def render(report):
+    return "\n".join(render_configurations(report).values())
 
 
 def test_report():
@@ -25,13 +29,17 @@ def test_report():
         ]
     }
 
-    assert render(Report([Comparison(old, new, "home")], summaries)) == (
-        "## 📋 What's new\n\n"
-        "### home\n\n"
-        "#### Packages (2)\n\n"
+    overviews = {"home": [SummaryLine("Naps are over.")]}
+
+    assert render(Report([Comparison(old, new, "home")], summaries, overviews)) == (
+        "## 📋 What changes on home\n\n"
+        "> [!NOTE]\n"
+        "> - Naps are over.\n\n"
+        "### Packages (2)\n\n"
         "🟡 **`cat`** `1.0 → 2.0` · [changelog](https://example.org/log)\n\n"
+        "> [!WARNING]\n"
         "> - Purrs now.\n"
-        "> - **Breaking:** `nap_time` \\*moved\\*. (home)\n\n"
+        "> - **Breaking:** `nap_time` \\*moved\\*.\n\n"
         "<details>\n<summary>1 more</summary>\n\n"
         "|  | Name | Version | Details |\n"
         "| - | - | - | - |\n"
@@ -92,28 +100,38 @@ def test_homepage_is_linked_once():
     assert render(Report([Comparison(manifest(), new)])).count("https://example.org") == 1
 
 
-def test_unchanged_configuration():
+def test_unchanged_configuration_is_left_out():
     same = manifest(inputs={"cat": make_input("a" * 40)})
-    assert render(Report([Comparison(same, same, "home")])) == "## 📋 What's new\n\n### home\n\nNo changes.\n"
+    assert render(Report([Comparison(same, same, "home")])) == ""
 
 
-def test_nothing_is_repeated_for_the_configurations_of_a_flake():
+def test_every_configuration_has_what_is_about_it():
     old = manifest(inputs={"cats": make_input("a" * 40)}, packages={"cat": make_package("1.0")})
     new = manifest(inputs={"cats": make_input("b" * 40)}, packages={"cat": make_package("2.0")})
-    comparisons = [Comparison(old, new, name) for name in ("home", "work")]
-    unchanged = Comparison({**new, "inputs": old["inputs"]}, new, "garden")
-
     summaries = {
         Update("cat", "1.0", "2.0"): [SummaryLine("Purrs now.")],
-        Update("cats", "a" * 40, "b" * 40): [SummaryLine("New toys.")],
+        Update("cats", "a" * 40, "b" * 40): [SummaryLine("New toys.", "security", ["home"])],
     }
 
-    page = render(Report([*comparisons, unchanged], summaries))
+    pages = render_configurations(Report([Comparison(old, new, name) for name in ("home", "work")], summaries))
 
-    assert page.count("Flake inputs") == page.count("> - New toys.") == page.count("> - Purrs now.") == 1
-    assert page.index("New toys.") < page.index("### home") < page.index("Purrs now.") < page.index("### work")
-    assert page.count("`1.0 → 2.0`") == 2
-    assert "### garden\n\nNo other changes." in page
+    assert "\n\n> [!IMPORTANT]\n> - **Security:** New toys.\n\n" in pages["home"]
+    assert "New toys." not in pages["work"]
+    assert all("Flake inputs" in page and "\n\n> - Purrs now." in page for page in pages.values())
+
+
+def test_input_that_changes_nothing_in_a_system_is_left_out(tmp_path):
+    old, new = (manifest(inputs={"cats": make_input(digit * 40)}) for digit in "ab")
+    before, same, after = (tmp_path / name for name in ("before", "same", "after"))
+    before.write_text(f"/nix/store/{'0' * 32}-cat-1.0\n")
+    same.write_text(before.read_text())
+    after.write_text(f"/nix/store/{'0' * 32}-cat-2.0\n")
+    comparisons = [
+        Comparison(old, new, "home", (before, after)),
+        Comparison(old, new, "work", (before, same)),
+        Comparison(old, new, "unknown"),
+    ]
+    assert list(render_configurations(Report(comparisons))) == ["home", "unknown"]
 
 
 def test_text_cannot_break_out_of_the_markup():

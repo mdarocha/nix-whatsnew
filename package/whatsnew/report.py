@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from whatsnew.changes import input_section, package_section
+from whatsnew.closure import compare_closures
 from whatsnew.options import option_section
 
 
@@ -27,8 +29,12 @@ class Comparison:
     def packages(self):
         return package_section(self.old["packages"], self.new["packages"])
 
-    def options(self, width):
-        return option_section(self.old["options"], self.new["options"], width)
+    @cached_property
+    def closure_changes(self):
+        return compare_closures(*self.closures)
+
+    def options(self, width, **limits):
+        return option_section(self.old["options"], self.new["options"], width, **limits)
 
 
 @dataclass
@@ -37,6 +43,8 @@ class Part:
 
     name: str | None = None
     message: str | None = None
+    # What the changes do as a whole, as `SummaryLine`s.
+    overview: list = field(default_factory=list)
     sections: list = field(default_factory=list)
 
 
@@ -45,6 +53,8 @@ class Report:
     comparisons: list
     # What a model says, as lines by `Update`.
     summaries: dict = field(default_factory=dict)
+    # What a model says about the changed options, as lines by the name of the configuration.
+    overviews: dict = field(default_factory=dict)
 
     @property
     def comparable(self):
@@ -69,9 +79,37 @@ class Report:
 
             sections = [section for section in (comparison.packages, comparison.options(width)) if section.entries]
             message = None if sections else "No other changes." if inputs.entries else "No changes."
-            parts.append(Part(comparison.name, message, sections))
+            parts.append(Part(comparison.name, message, sections=sections))
+
+        for part in parts:
+            part.overview = self.overviews.get(part.name, [])
 
         unused = dict(self.summaries)
         for entry in (entry for part in parts for section in part.sections for entry in section.entries):
             entry.summary = unused.pop(entry.update, [])
+        return parts
+
+    def changed_configurations(self, width):
+        """Returns a complete part for every configuration that changed, with the inputs and summaries about it."""
+        parts = []
+        for comparison in self.comparisons:
+            if comparison.problem:
+                parts.append(Part(comparison.name, comparison.problem))
+                continue
+
+            inputs = self.inputs
+            own = [section for section in (comparison.packages, comparison.options(width)) if section.entries]
+            # An input can change without a difference in any system, such as one with tools for development.
+            is_affected = None in comparison.closures or comparison.closure_changes
+            if not own and not (inputs.entries and is_affected):
+                continue
+
+            sections = [inputs, *own] if inputs.entries else own
+            for entry in (entry for section in sections for entry in section.entries):
+                entry.summary = [
+                    line._replace(systems=[])
+                    for line in self.summaries.get(entry.update, [])
+                    if not line.systems or comparison.name in line.systems
+                ]
+            parts.append(Part(comparison.name, overview=self.overviews.get(comparison.name, []), sections=sections))
         return parts

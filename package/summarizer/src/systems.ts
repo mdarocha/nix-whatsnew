@@ -73,17 +73,14 @@ export function matchUsed(
 
 /**
  * Returns a check for notes that are only about modules none of the systems use. Modules that are on by default count
- * as unused too, because the manifests don't have them.
+ * as unused too, because the manifests don't have them. Neither do older manifests have those that another module
+ * turned on.
  */
 export function unusedModuleCheck(
   systems: System[],
 ): (note: string) => boolean {
-  if (systems.some(({ modules }) => modules === null)) {
-    return () => false;
-  }
-
   const used = systems.flatMap(({ modules, options }) => [
-    ...modules!,
+    ...(modules ?? []),
     ...Object.keys(options),
   ]);
   return (note) => {

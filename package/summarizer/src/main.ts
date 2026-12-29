@@ -15,7 +15,7 @@ import {
   type Summary,
   type SummaryLine,
 } from "./model.ts";
-import { mentionsSecurity } from "./notes.ts";
+import { fitBlocks, mentionsSecurity } from "./notes.ts";
 import {
   type Budget,
   type Focus,
@@ -32,6 +32,7 @@ import {
 
 /** Of the updates in it, in characters. */
 const MAX_PROMPT_LENGTH = 24_000;
+const MAX_CHANGES_LENGTH = 16_000;
 const PARALLEL_READS = 16;
 const PARALLEL_PROMPTS = 6;
 /** Models can answer in the wrong format. */
@@ -59,6 +60,8 @@ interface InstalledUpdate extends PackageUpdate {
 interface Request {
   packages: InstalledUpdate[];
   inputs: InputUpdate[];
+  /** What a pull request changes in the configurations, one text for each option or package. */
+  configurations: { name: string | null; changes: string[] }[];
   systems: System[];
   /** Names of the packages in the report. */
   listed: string[];
@@ -71,6 +74,7 @@ type Line = Pick<SummaryLine, "kind" | "text"> & { systems: string[] };
 interface Answer {
   packages: Line[][];
   inputs: Line[][];
+  configurations: Line[][];
 }
 
 function firstLine(error: unknown): string {
@@ -132,6 +136,10 @@ function packPrompts(updates: Update[]): Update[][] {
   return prompts.map(({ updates }) => updates);
 }
 
+function byUrgency(a: Pick<Line, "kind">, b: Pick<Line, "kind">): number {
+  return KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind);
+}
+
 /** Returns the lines whose quote is in the data, by the id of their update. */
 function checkedLines(
   updates: Update[],
@@ -145,7 +153,7 @@ function checkedLines(
       id,
       lines
         .filter(({ quote }) => checks.get(id)?.(quote))
-        .toSorted((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
+        .toSorted(byUrgency)
         .slice(0, MAX_LINES)
         .map(({ kind, text, systems = [] }) => ({ kind, text, systems })),
     ]),
@@ -217,7 +225,7 @@ async function answer(request: Request): Promise<Answer | null> {
     return null;
   }
 
-  const { packages, inputs, systems } = request;
+  const { packages, inputs, configurations, systems } = request;
   const nixpkgs = inputs.findIndex(isNixpkgs);
   const [notes, dependencies] = await Promise.all([
     readUpdates(request),
@@ -231,6 +239,11 @@ async function answer(request: Request): Promise<Answer | null> {
     ...dependencies.map((dependency, index) => ({
       id: known.length + index,
       ...dependency,
+    })),
+    ...configurations.map(({ name, changes }, index) => ({
+      id: known.length + dependencies.length + index,
+      configuration: name ?? "system",
+      changes: fitBlocks(changes, MAX_CHANGES_LENGTH),
     })),
   ];
   const summaries = await mapParallel(
@@ -247,15 +260,20 @@ async function answer(request: Request): Promise<Answer | null> {
   const all = known.map((_, id) => lines.get(id) ?? []);
   if (dependencies.length > 0) {
     // The report doesn't list them on their own.
-    all[packages.length + nixpkgs]!.push(
+    const index = packages.length + nixpkgs;
+    all[index] = [
+      ...all[index]!,
       ...dependencies.flatMap(
-        (_, index) => lines.get(known.length + index) ?? [],
+        (_, offset) => lines.get(known.length + offset) ?? [],
       ),
-    );
+    ].toSorted(byUrgency);
   }
   return {
     packages: all.slice(0, packages.length),
     inputs: all.slice(packages.length),
+    configurations: configurations.map(
+      (_, index) => lines.get(known.length + dependencies.length + index) ?? [],
+    ),
   };
 }
 

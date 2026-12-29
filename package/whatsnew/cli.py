@@ -6,7 +6,7 @@ from pathlib import Path
 from whatsnew import github, html
 from whatsnew.flake import FlakeError, compare_flake
 from whatsnew.manifest import load_manifest
-from whatsnew.markdown import render
+from whatsnew.markdown import render_configurations
 from whatsnew.report import Comparison, Report
 from whatsnew.summaries import request_summaries
 from whatsnew.terminal import console, print_report
@@ -74,12 +74,13 @@ def find_comparisons(arguments):
 def summarize(report):
     try:
         with console.status("Summarizing updates (Ctrl-C to skip)", spinner="dots"):
-            return request_summaries(report)
+            # A pull request can change the configuration only, and its comment shows the values of options anyway.
+            return request_summaries(report, with_overviews=github.is_github_actions())
     except KeyboardInterrupt:
         pass
     except (OSError, subprocess.SubprocessError, ValueError):
         console.print("\n  The updates could not be summarized.", style="dim")
-    return {}
+    return {}, {}
 
 
 def main():
@@ -92,11 +93,11 @@ def main():
         sys.exit(INTERRUPTED)
 
     if not arguments.no_summary:
-        report.summaries = summarize(report)
+        report.summaries, report.overviews = summarize(report)
 
     print_report(report)
 
     if arguments.html:
         arguments.html.write_text(html.render(report))
     if github.is_github_actions():
-        github.publish(render(report))
+        github.publish(render_configurations(report))

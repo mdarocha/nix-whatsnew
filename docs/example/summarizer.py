@@ -17,6 +17,9 @@ print(
         {
             "packages": summarize("packages", request["packages"]),
             "inputs": summarize("inputs", request["inputs"]),
+            "configurations": [
+                summaries["overview"] for _ in request["configurations"]
+            ],
         }
     )
 )

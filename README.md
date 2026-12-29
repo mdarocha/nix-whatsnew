@@ -89,7 +89,7 @@ devshells.default = {
 
 ### 3. Report on pull requests
 
-In GitHub Actions, `apply` doesn't activate anything. It compares every configuration that has `whatsnew` enabled with the target branch, writes the report to the job summary, and posts it as a comment on the pull request. Later runs update the comment. It only evaluates the configurations, so nothing is built.
+In GitHub Actions, `apply` doesn't activate anything. It compares every configuration that has `whatsnew` enabled with the target branch and writes the report to the job summary. Each configuration that changed gets its own comment on the pull request, which later runs update. A comment is removed when its configuration doesn't change anymore. An updated flake input alone counts as a change when the version of something in the system differs. The configurations are only evaluated, so nothing is built.
 
 ```yaml
 on: pull_request
@@ -161,6 +161,7 @@ The model also gets, to tell what matters to you:
 - the kernel drivers of the machine
 - the vulnerabilities that Alpine Linux lists as fixed between the versions
 - the values of options that the text about an update mentions, cut to 100 characters
+- on pull requests, the changed options with their values, to sum up at the top of the comment what they do together
 
 Long texts are cut to their most important entries, a few thousand characters for each update. The model has to quote the text for every line it writes, and lines with a quote that isn't there are dropped.
 
