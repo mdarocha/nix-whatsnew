@@ -1,17 +1,4 @@
-import { readUrl } from "@oh-my-pi/pi-coding-agent/web/read";
-
-const FETCH_TIMEOUT_MS = 30_000;
-export const MAX_EXCERPT_LENGTH = 100_000;
-
-const LINK_TARGET = /\]\([^()\s]*\)/g;
-const RELEASE_PAGE = /^(.+\/releases)\/tag\/|^(.+\/-\/releases)\//;
-
-export interface Update {
-  name: string;
-  old: string;
-  new: string;
-  changelog: string;
-}
+/** Finds the part of a page with release notes that is about an update. */
 
 /** A line that could be the title of a version's section. */
 interface Title {
@@ -71,7 +58,7 @@ function sectionEnd(page: string, title: Title): number {
 }
 
 /** The longest part between titles of the two versions, when the page has them in the same style. */
-function findSection(
+export function findSection(
   page: string,
   oldVersion: string,
   newVersion: string,
@@ -103,54 +90,10 @@ function findSection(
   return undefined;
 }
 
-/**
- * Cuts the page down to the part between the two versions. When it isn't clear where that is, keeps the
- * whole page, or as much as fits from the new version on.
- */
-export function changelogExcerpt(
-  page: string,
-  oldVersion: string,
-  newVersion: string,
-): string {
-  const section = findSection(page, oldVersion, newVersion) ?? page;
-  if (section.length <= MAX_EXCERPT_LENGTH) {
-    return section;
-  }
-
-  const titles = findTitles(section, newVersion);
+/** Returns the page from the new version on, for a page whose sections can't be told apart. */
+export function fromVersion(page: string, version: string): string {
+  const titles = findTitles(page, version);
   const { start } = titles.find(({ style }) => style.startsWith("#")) ??
     titles[0] ?? { start: 0 };
-  return section.slice(start, start + MAX_EXCERPT_LENGTH);
-}
-
-async function readPage(url: string): Promise<string> {
-  try {
-    const { content = "" } = await readUrl(url, {
-      browser: false,
-      timeoutMs: FETCH_TIMEOUT_MS,
-    });
-    return content.replaceAll(LINK_TARGET, "]");
-  } catch {
-    return "";
-  }
-}
-
-/** Reads the part of the changelog about an update. Empty when the page can't be read. */
-export async function readChangelog(update: Update): Promise<string> {
-  const [, tagged, plain] = RELEASE_PAGE.exec(update.changelog) ?? [];
-  const list = tagged ?? plain;
-  const [page, releases] = await Promise.all([
-    readPage(update.changelog),
-    // The page of a release says nothing about the ones that the update skipped.
-    list ? readPage(list) : "",
-  ]);
-
-  const excerpt = changelogExcerpt(page, update.old, update.new);
-  if (findTitles(releases, update.new).length === 0) {
-    return excerpt;
-  }
-  return `${excerpt}\n${changelogExcerpt(releases, update.old, update.new)}`.slice(
-    0,
-    MAX_EXCERPT_LENGTH,
-  );
+  return page.slice(start);
 }

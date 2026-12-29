@@ -1,63 +1,130 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { readInputNotes } from "./inputs.ts";
+import { readDependencies, readInputNotes } from "./inputs.ts";
+import type { System } from "./systems.ts";
 
-const RAW = "https://raw.githubusercontent.com/NixOS/nixpkgs";
-const COMPARE = "https://api.github.com/repos/octo/cats/compare/old...new";
+const API = "https://api.github.com/repos";
+const RAW = "https://raw.githubusercontent.com";
+const NIXPKGS = "NixOS/nixpkgs";
+const MODULE = "nixos/modules/services/cat.nix";
+const BUDGET = { notes: 1000, commits: 1000, patches: 1000 };
 
-let pages: Record<string, string>;
+const system: System = {
+  name: "home",
+  modules: ["services.cat"],
+  options: {},
+  moduleFiles: [MODULE],
+  drivers: [],
+  closure: {},
+};
+
+let pages: Record<string, unknown>;
 
 beforeEach(() => {
   pages = {};
-  spyOn(globalThis, "fetch").mockImplementation((async (url: string) =>
-    url in pages
-      ? new Response(pages[url])
-      : new Response("", { status: 404 })) as unknown as typeof fetch);
+  spyOn(globalThis, "fetch").mockImplementation((async (url: string) => {
+    const page = pages[url];
+    return page === undefined
+      ? new Response("", { status: 404 })
+      : new Response(typeof page === "string" ? page : JSON.stringify(page));
+  }) as unknown as typeof fetch);
 });
 
 afterEach(() => mock.restore());
 
-function readNotes(repository: string) {
-  return readInputNotes({ name: "cats", repository, old: "old", new: "new" });
+function readNotes(repository: string, systems = [system]) {
+  const update = { name: "cats", repository, old: "old", new: "new" };
+  return readInputNotes(update, systems, BUDGET);
 }
 
-function commitPage(total: number, ...messages: string[]): string {
-  return JSON.stringify({
-    total_commits: total,
-    commits: messages.map((message) => ({ commit: { message } })),
-  });
+function addNixpkgsFile(path: string, old: string, latest: string): void {
+  pages[`${RAW}/${NIXPKGS}/old/${path}`] = old;
+  pages[`${RAW}/${NIXPKGS}/new/${path}`] = latest;
 }
 
-test("nixpkgs is described by what its release notes added", async () => {
-  const notes = "nixos/doc/manual/release-notes/rl-2705.section.md";
-  pages = {
-    [`${RAW}/new/lib/.version`]: "27.05\n",
-    [`${RAW}/old/${notes}`]: "# Notes\n\n- Old entry.\n",
-    [`${RAW}/new/${notes}`]: "# Notes\n\n- Old entry.\n- New entry.\n",
-    [`${RAW}/new/doc/release-notes/rl-2705.section.md`]: "- New package.\n",
-  };
-  expect(await readNotes("https://github.com/NixOS/nixpkgs")).toEqual({
-    releaseNotes: "- New entry.\n- New package.",
+test("nixpkgs is described by its new release notes and the modules in use", async () => {
+  addNixpkgsFile("lib/.version", "27.05\n", "27.05\n");
+  addNixpkgsFile(
+    "nixos/doc/manual/release-notes/rl-2705.section.md",
+    "- Old entry.\n",
+    "- Old entry.\n- `services.cat` purrs.\n- `services.dog` barks.\n",
+  );
+  addNixpkgsFile(MODULE, "sound = 1", "sound = 2");
+  for (const [revision, sha] of [
+    ["old", "1"],
+    ["new", "2"],
+  ]) {
+    pages[`${API}/${NIXPKGS}/git/trees/${revision}:nixos/modules?recursive=1`] =
+      {
+        tree: [
+          { path: "services/cat.nix", sha },
+          { path: "services/dog.nix", sha },
+        ],
+      };
+  }
+
+  expect(await readNotes(`https://github.com/${NIXPKGS}`)).toEqual({
+    releaseNotes: "- `services.cat` purrs.",
+    diff: `--- ${MODULE}\n@@\n \n-sound = 1\n+sound = 2`,
   });
 });
 
-test("other inputs are described by the titles of their commits", async () => {
+test("other inputs are described by their releases, commits and changes", async () => {
+  const repository = `${API}/octo/cats`;
   pages = {
-    [`${COMPARE}?per_page=100&page=1`]: commitPage(101, "Purr\n\nLouder."),
-    [`${COMPARE}?per_page=100&page=2`]: commitPage(101, "Nap"),
+    [`${repository}/compare/old...new?per_page=100&page=1`]: {
+      total_commits: 101,
+      commits: [{ sha: "1", commit: { message: "Purr\n\nLouder." } }],
+      files: [{ filename: "cat.c", patch: "+purr" }],
+    },
+    [`${repository}/compare/old...new?per_page=100&page=2`]: {
+      total_commits: 101,
+      commits: [{ sha: "2", commit: { message: "Nap" } }],
+    },
+    [`${repository}/tags?per_page=100`]: [
+      { name: "v2", commit: { sha: "2" } },
+      { name: "v3", commit: { sha: "3" } },
+    ],
+    [`${repository}/releases?per_page=50`]: [
+      { tag_name: "v3", body: "Not in the update.", prerelease: false },
+      { tag_name: "v2", body: "- Naps.", prerelease: false },
+    ],
   };
   expect(await readNotes("https://github.com/octo/cats")).toEqual({
-    commits: ["Purr", "Nap"],
+    releaseNotes: "# v2\n- Naps.",
+    commits: "- Purr\n- Nap",
+    diff: "--- cat.c\n+purr",
   });
 });
 
 test("part of a long list of commits is not used", async () => {
-  pages = { [`${COMPARE}?per_page=100&page=1`]: commitPage(251, "Purr") };
-  expect(await readNotes("https://github.com/octo/cats")).toEqual({
-    commits: [],
-  });
+  pages = {
+    [`${API}/octo/cats/compare/old...new?per_page=100&page=1`]: {
+      total_commits: 251,
+      commits: [{ sha: "1", commit: { message: "Purr" } }],
+    },
+  };
+  expect(await readNotes("https://github.com/octo/cats")).toBeUndefined();
 });
 
 test("an unreadable or unknown repository is no error", async () => {
-  expect(await readNotes("https://github.com/octo/cats")).toEqual({});
-  expect(await readNotes("https://example.org/cats")).toEqual({});
+  expect(await readNotes("https://github.com/octo/cats")).toBeUndefined();
+  expect(await readNotes("https://example.org/cats")).toBeUndefined();
+});
+
+test("important libraries are described when they have one version", async () => {
+  const body = "Fixes CVE-2026-1.".padEnd(300, " Upgrade now.");
+  pages[`${API}/openssl/openssl/releases?per_page=50`] = [
+    { tag_name: "openssl-3.5.10", body, prerelease: false },
+  ];
+  const closure: System["closure"] = {
+    openssl: [["3.5.9"], ["3.5.10"]],
+    zlib: [["1.2", "1.3"], ["1.4"]],
+    toys: [["1"], ["2"]],
+  };
+  expect(await readDependencies([{ ...system, closure }])).toMatchObject([
+    {
+      dependency: "openssl",
+      releaseNotes: expect.stringContaining("CVE-2026-1"),
+    },
+  ]);
 });

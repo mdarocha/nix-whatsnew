@@ -131,10 +131,7 @@ Each can also be a `whatsnew.json` that you copied from a generation, for exampl
 
 ## Summaries
 
-`whatsnew` can ask a model what the updates change, and shows the answer under each of them:
-
-- **Packages** get 1 to 3 lines from their changelog, or up to 5 when a lot changed.
-- **Flake inputs** get up to 6 lines on what can affect your systems, besides the updates of packages that the report lists. The model gets the versions that changed anywhere in a system, like those `nvd` shows, the names of the modules you use, and what the input says about the update: the new entries in the release notes for nixpkgs, or the titles of the commits for other repositories on GitHub.
+`whatsnew` can ask a model what the updates change for your systems, and shows the answer under each of them. The model reports what you have to do, security fixes, breaking changes and what you will notice, and leaves out the rest.
 
 It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included (about 170 MB), so the `omp` command doesn't have to be installed. It needs a login from one of these:
 
@@ -145,13 +142,33 @@ It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included
 
 Without either, the report has no summaries. `--no-summary` turns them off.
 
-The model is the one set for omp's `smol` role. If none is set, it's Claude Haiku 5.5 with medium effort, or a similar model if your provider doesn't have it.
+The model is the one set for omp's `smol` role. If none is set, it's Claude Haiku 5.5, or a similar model if your provider doesn't have it. The effort is medium, unless the role sets another one.
 
-`whatsnew` gives the model the part of the changelog between the two versions. If it can't tell where that is, it sends the whole page, up to 100,000 characters. For a release on GitHub, Forgejo or GitLab, it also reads the list of releases, for the versions in between.
+### What the model reads
 
-All of this is sent to the provider of the model, but not the values of your options. Changelogs and commits are untrusted text, so the model can't run anything.
+For every update, `whatsnew` uses the first of these that says something:
 
-On pull requests, nothing is built, so the versions are those of everything needed to build the system. Set `GITHUB_TOKEN` to raise GitHub's limit for reading commits.
+1. Release notes: the releases on GitHub, GitLab or Forgejo between the two versions, or the changelog file or page that the package names. Some projects have their own rule, such as the kernel, GNU and SQLite.
+2. The commits and the diff between the two versions.
+3. Debian's copy of the changelog, or the whole changelog page when the part about the update can't be found.
+
+For flake inputs, it's the release notes, the commits and the diff together. For nixpkgs, that means the new entries in its release notes, the changes to the modules you use, and the updates of important libraries such as OpenSSL.
+
+The model also gets, to tell what matters to you:
+
+- the names of the enabled modules and of the options you set
+- the module that runs each package
+- the kernel drivers of the machine
+- the vulnerabilities that Alpine Linux lists as fixed between the versions
+- the values of options that the text about an update mentions, cut to 100 characters
+
+Long texts are cut to their most important entries, a few thousand characters for each update. The model has to quote the text for every line it writes, and lines with a quote that isn't there are dropped.
+
+All of this is sent to the provider of the model. Changelogs and commits are untrusted text, so the model can't run anything or read files.
+
+`whatsnew` reads GitHub with the token in `GITHUB_TOKEN` or `GH_TOKEN`, or else that of the `gh` command. Without a token, GitHub only answers 60 requests an hour.
+
+On pull requests, nothing is built, so the versions are those of everything needed to build the system.
 
 ## Development
 

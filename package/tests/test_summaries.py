@@ -1,7 +1,11 @@
+import json
 import os
 
 import pytest
 from conftest import make_input, make_package
+
+from whatsnew.report import Comparison, Report
+from whatsnew.summaries import MAX_VALUE_LENGTH, request_summaries
 
 CHANGELOG = "https://example.org/changelog"
 OLD_REV, NEW_REV = "a" * 40, "b" * 40
@@ -11,12 +15,16 @@ def packages(version, changelog=CHANGELOG):
     return {"packages": {"cat": make_package(version, changelog=changelog)}}
 
 
+def line(text, kind="change", systems=()):
+    return {"text": text, "kind": kind, "systems": list(systems)}
+
+
 def about_packages(*summaries):
     return {"packages": list(summaries), "inputs": []}
 
 
 def inputs(rev):
-    return {"inputs": {"cats": make_input(rev)}, "options": {"cat.food.bowls": [1], "cat.food.kind": ["fish"]}}
+    return {"inputs": {"cats": make_input(rev)}, "options": {"cat.food.bowls": [1], "cat.food.kind": ["fish" * 50]}}
 
 
 @pytest.fixture
@@ -38,43 +46,80 @@ def closures(tmp_path, monkeypatch):
 
 
 def test_summary_is_under_its_update(whatsnew, summarizer):
-    summarizer.answer(about_packages(["Purrs now."]))
-    dog = {"dog": make_package("1.0")}
+    summarizer.answer(about_packages([line("Purrs now."), line("Eats `fish` only.", "breaking")]))
+    new = make_package("2.0", changelog=CHANGELOG, homepage="http://example.org", modules=["services.cat"])
 
-    output = whatsnew(packages("1.0"), {"packages": {**packages("2.0")["packages"], **dog}})
+    output = whatsnew(packages("1.0"), {"packages": {"cat": new, "dog": make_package("1.0")}, "modules": ["a"]})
 
     assert output.index("cat  1.0 → 2.0") < output.index("│ • Purrs now.") < output.index("+ dog")
+    assert "│ • Breaking: Eats `fish` only.\n" in output
     assert summarizer.request == {
-        "packages": [{"name": "cat", "old": "1.0", "new": "2.0", "changelog": CHANGELOG}],
-        "inputs": {"updates": [], "systems": [], "listed": ["cat", "dog"]},
+        "packages": [
+            {
+                "name": "cat",
+                "old": "1.0",
+                "new": "2.0",
+                "description": None,
+                "changelog": CHANGELOG,
+                "homepage": None,
+                "repository": None,
+                "revisions": [None, None],
+                "systems": [{"name": None, "modules": ["services.cat"]}],
+            }
+        ],
+        "inputs": [],
+        "systems": [
+            {"name": None, "modules": ["a"], "options": {}, "moduleFiles": [], "drivers": [], "closure": {}},
+        ],
+        "listed": ["cat", "dog"],
     }
 
 
 def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarizer, closures):
     flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "nap-1"], ["glibc-2.44-79", "nap-2", "purr-1.0"])
-    summarizer.answer({"packages": [], "inputs": [["glibc 2.44-79."]]})
-    nap = ({"packages": {"nap": make_package(version)}} for version in ("1", "2"))
+    summarizer.answer({"packages": [], "inputs": [[line("glibc 2.44-79.")]]})
 
-    output = whatsnew(inputs(OLD_REV) | next(nap), inputs(NEW_REV) | next(nap), *flags)
+    output = whatsnew(inputs(OLD_REV), inputs(NEW_REV), *flags)
 
     assert output.index("~ cats") < output.index("│ • glibc 2.44-79.")
-    assert summarizer.request["inputs"] == {
-        "updates": [{"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}],
-        "systems": [
-            {"name": None, "packages": ["glibc: 2.44-57 → 2.44-79", "purr: none → 1.0"], "modules": ["cat.food"]}
-        ],
-        "listed": ["nap"],
-    }
+    assert summarizer.request["inputs"] == [
+        {"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}
+    ]
+    [system] = summarizer.request["systems"]
+    assert system["closure"] == {"glibc": [["2.44-57"], ["2.44-79"]], "nap": [["1"], ["2"]], "purr": [[], ["1.0"]]}
+    assert system["options"]["cat.food.bowls"] == "1"
+    assert len(system["options"]["cat.food.kind"]) == MAX_VALUE_LENGTH
+
+
+def test_older_manifests_do_not_say_what_runs_a_package(whatsnew, summarizer):
+    summarizer.answer(about_packages([]))
+    whatsnew(packages("1.0"), packages("2.0"))
+    assert summarizer.request["systems"][0]["modules"] is None
+    assert summarizer.request["packages"][0]["systems"] == [{"name": None, "modules": None}]
 
 
 def test_input_is_summarized_without_the_closures(whatsnew, summarizer):
-    summarizer.answer({"packages": [], "inputs": [["New toys."]]})
+    summarizer.answer({"packages": [], "inputs": [[line("New toys.")]]})
     assert "│ • New toys." in whatsnew(inputs(OLD_REV), inputs(NEW_REV))
-    assert summarizer.request["inputs"]["systems"][0]["packages"] == []
+    assert summarizer.request["systems"][0]["closure"] == {}
+
+
+def test_line_names_the_systems_it_is_about(summarizer):
+    versions = [
+        json.loads(json.dumps({"inputs": {}, "options": {}, **packages(version)})) for version in ("1.0", "2.0")
+    ]
+    report = Report([Comparison(*versions, name) for name in ("home", "work")])
+    about = (["home"], ["home", "work"], ["elsewhere"])
+    summarizer.answer(about_packages([line("Purrs.", systems=systems) for systems in about]))
+
+    [lines] = request_summaries(report).values()
+
+    assert [summary.systems for summary in lines] == [["home"], [], []]
+    assert len(summarizer.request["packages"]) == 1
 
 
 def test_escape_sequences_are_dropped(whatsnew, summarizer):
-    summarizer.answer(about_packages(["\x1b]0;evil\x07fine"]))
+    summarizer.answer(about_packages([line("\x1b]0;evil\x07fine")]))
     output = whatsnew(packages("1.0"), packages("2.0"))
     assert "\x1b" not in output
     assert "fine" in output
@@ -94,8 +139,11 @@ def test_nothing_is_said_without_a_model(whatsnew):
     assert "summarized" not in output
 
 
-@pytest.mark.parametrize(("flags", "changelog"), [(["--no-summary"], CHANGELOG), ([], None)])
-def test_summaries_are_skipped(whatsnew, summarizer, flags, changelog):
-    output = whatsnew(packages("1.0", changelog), packages("2.0", changelog), *flags)
-    assert "Packages (1)" in output
+def test_summaries_can_be_turned_off(whatsnew, summarizer):
+    assert "Packages (1)" in whatsnew(packages("1.0"), packages("2.0"), "--no-summary")
+    assert summarizer.request is None
+
+
+def test_changed_options_alone_need_no_summary(whatsnew, summarizer):
+    assert "Options (1)" in whatsnew({}, {"options": {"cat.sound": ["purr"]}})
     assert summarizer.request is None

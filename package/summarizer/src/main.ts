@@ -2,38 +2,75 @@
  * Reads updates of packages and flake inputs as JSON from standard input, and prints one list of lines for
  * each, empty when there is nothing to say about it. Prints `null` when omp has no model to ask.
  */
-import { MAX_EXCERPT_LENGTH, readChangelog, type Update } from "./changelog.ts";
-import { type InputUpdate, readInputNotes } from "./inputs.ts";
-import { openModel, type Summarize, type Summary } from "./model.ts";
-import { INPUTS_PROMPT, PACKAGES_PROMPT } from "./prompts.ts";
+import { quoteCheck } from "./grounding.ts";
+import {
+  type InputUpdate,
+  isNixpkgs,
+  readDependencies,
+  readInputNotes,
+} from "./inputs.ts";
+import {
+  openModel,
+  type Summarize,
+  type Summary,
+  type SummaryLine,
+} from "./model.ts";
+import { mentionsSecurity } from "./notes.ts";
+import {
+  type Budget,
+  type Focus,
+  type PackageUpdate,
+  readPackageNotes,
+} from "./packages.ts";
+import { PROMPT } from "./prompts.ts";
+import {
+  describeSystems,
+  matchUsed,
+  mentionedSettings,
+  type System,
+} from "./systems.ts";
 
-const PACKAGES_PER_PROMPT = 8;
-// About 40,000 tokens, well within the context of small models.
-const MAX_PROMPT_LENGTH = 1.2 * MAX_EXCERPT_LENGTH;
+/** Of the updates in it, in characters. */
+const MAX_PROMPT_LENGTH = 24_000;
 const PARALLEL_READS = 16;
 const PARALLEL_PROMPTS = 6;
+/** Models can answer in the wrong format. */
+const MAX_ATTEMPTS = 2;
 const MAX_LINES = 5;
-const MAX_INPUT_LINES = 6;
 
-interface ChangelogExcerpt extends Update {
-  id: number;
-}
+// Twice as much didn't make the summaries better, and half as much lost important changes.
+const PACKAGE_BUDGET: Budget = { notes: 2500, commits: 1500, patches: 1500 };
+const INPUT_BUDGET: Budget = { notes: 5000, commits: 2000, patches: 3000 };
 
-/** What one configuration consists of, to tell which changes of the inputs matter. */
-interface System {
-  name: string | null;
-  packages: string[];
-  modules: string[];
+/** Most urgent first. */
+const KINDS: SummaryLine["kind"][] = [
+  "action",
+  "security",
+  "breaking",
+  "change",
+];
+
+interface InstalledUpdate extends PackageUpdate {
+  description: string | null;
+  /** The systems that have the package, with the modules that run it, or null when the manifest doesn't say. */
+  systems: { name: string | null; modules: string[] | null }[];
 }
 
 interface Request {
-  packages: Update[];
-  inputs: { updates: InputUpdate[]; systems: System[]; listed: string[] };
+  packages: InstalledUpdate[];
+  inputs: InputUpdate[];
+  systems: System[];
+  /** Names of the packages in the report. */
+  listed: string[];
 }
 
+type Update = { id: number } & Record<string, unknown>;
+
+type Line = Pick<SummaryLine, "kind" | "text"> & { systems: string[] };
+
 interface Answer {
-  packages: string[][];
-  inputs: string[][];
+  packages: Line[][];
+  inputs: Line[][];
 }
 
 function firstLine(error: unknown): string {
@@ -57,100 +94,169 @@ async function mapParallel<T, R>(
   return results;
 }
 
-function splitIntoPrompts(excerpts: ChangelogExcerpt[]): ChangelogExcerpt[][] {
-  const prompts: ChangelogExcerpt[][] = [];
-  let length = 0;
-  for (const excerpt of excerpts) {
-    const prompt = prompts.at(-1);
-    length += excerpt.changelog.length;
-    if (
-      prompt &&
-      prompt.length < PACKAGES_PER_PROMPT &&
-      length <= MAX_PROMPT_LENGTH
-    ) {
-      prompt.push(excerpt);
-    } else {
-      prompts.push([excerpt]);
-      length = excerpt.changelog.length;
-    }
-  }
-  return prompts;
-}
-
 /** Leaves out the updates of a prompt that fails. */
 async function askModel(
   summarize: Summarize,
   prompt: string,
   data: unknown,
 ): Promise<Summary[]> {
-  try {
-    return await summarize(prompt, data);
-  } catch (error) {
-    console.error(
-      `warning: some updates were not summarized: ${firstLine(error)}`,
+  let failure: unknown;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    try {
+      return await summarize(prompt, data);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  console.error(
+    `warning: some updates were not summarized: ${firstLine(failure)}`,
+  );
+  return [];
+}
+
+/** Fills prompts up to a size, because each of them repeats the instructions and the systems. */
+function packPrompts(updates: Update[]): Update[][] {
+  const prompts: { updates: Update[]; length: number }[] = [];
+  for (const update of updates) {
+    const { length } = JSON.stringify(update);
+    const prompt = prompts.find(
+      (candidate) => candidate.length + length <= MAX_PROMPT_LENGTH,
     );
-    return [];
+    if (prompt) {
+      prompt.updates.push(update);
+      prompt.length += length;
+    } else {
+      prompts.push({ updates: [update], length });
+    }
   }
+  return prompts.map(({ updates }) => updates);
 }
 
-/** Lists the lines of the updates in order. The id of an update is its index. */
-function linesByUpdate(
-  updates: unknown[],
-  summaries: Summary[],
-  maxLines: number,
-): string[][] {
-  const lines = new Map(
-    summaries.map((summary) => [summary.id, summary.lines]),
-  );
-  return updates.map((_, id) => lines.get(id)?.slice(0, maxLines) ?? []);
-}
-
-async function summarizePackages(
+/** Returns the lines whose quote is in the data, by the id of their update. */
+function checkedLines(
   updates: Update[],
-  summarize: Summarize,
-): Promise<string[][]> {
-  const changelogs = await mapParallel(updates, PARALLEL_READS, readChangelog);
-  const excerpts = updates
-    .map((update, id) => ({ id, ...update, changelog: changelogs[id]! }))
-    .filter(({ changelog }) => changelog);
-
-  const summaries = await mapParallel(
-    splitIntoPrompts(excerpts),
-    PARALLEL_PROMPTS,
-    (prompt) => askModel(summarize, PACKAGES_PROMPT, prompt),
+  summaries: Summary[],
+): Map<number, Line[]> {
+  const checks = new Map(
+    updates.map((update) => [update.id, quoteCheck(update)]),
   );
-  return linesByUpdate(updates, summaries.flat(), MAX_LINES);
+  return new Map(
+    summaries.map(({ id, lines }) => [
+      id,
+      lines
+        .filter(({ quote }) => checks.get(id)?.(quote))
+        .toSorted((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
+        .slice(0, MAX_LINES)
+        .map(({ kind, text, systems = [] }) => ({ kind, text, systems })),
+    ]),
+  );
 }
 
-async function summarizeInputs(
-  { updates, systems, listed }: Request["inputs"],
-  summarize: Summarize,
-): Promise<string[][]> {
-  if (updates.length === 0) {
-    return [];
-  }
+/** Reads what there is to know about every update, or undefined where there is nothing. */
+function readUpdates(request: Request): Promise<(object | undefined)[]> {
+  const { packages, inputs, systems, listed } = request;
+  const focus: Focus = {
+    terms: matchUsed(systems, []),
+    drivers: systems.flatMap(({ drivers }) => drivers),
+  };
+  const inputTerms = matchUsed(systems, listed);
 
-  const notes = await Promise.all(updates.map(readInputNotes));
-  const inputs = updates.map((update, id) => ({ id, ...update, ...notes[id] }));
-  const summaries = await askModel(summarize, INPUTS_PROMPT, {
-    inputs,
-    systems,
-    listed,
+  const readers = [
+    ...packages.map((update) => async () => {
+      const notes = await readPackageNotes(update, PACKAGE_BUDGET, focus);
+      const usedBy = update.systems.flatMap(({ name, modules }) =>
+        modules
+          ? [
+              `${name ?? "system"}: ${modules.join(" ") || "only installed, no module runs it"}`,
+            ]
+          : [],
+      );
+      return (
+        notes && {
+          package: update.name,
+          description: update.description,
+          ...(usedBy.length > 0 && { usedBy }),
+          ...notes,
+        }
+      );
+    }),
+    ...inputs.map((update) => async () => {
+      const notes = await readInputNotes(
+        update,
+        systems,
+        INPUT_BUDGET,
+        inputTerms,
+      );
+      return (
+        notes && {
+          flakeInput: update.name,
+          ...notes,
+          ...(notes.majorUpdates && { listed }),
+        }
+      );
+    }),
+  ];
+  return mapParallel(readers, PARALLEL_READS, async (read) => {
+    const notes = await read();
+    if (!notes) {
+      return undefined;
+    }
+
+    const settings = mentionedSettings(systems, JSON.stringify(notes));
+    return {
+      ...notes,
+      ...(Object.keys(settings).length > 0 && { settings }),
+      ...(mentionsSecurity(notes) && { mentionsSecurity: true }),
+    };
   });
-  return linesByUpdate(updates, summaries, MAX_INPUT_LINES);
 }
 
-async function answer({ packages, inputs }: Request): Promise<Answer | null> {
+async function answer(request: Request): Promise<Answer | null> {
   const summarize = await openModel();
   if (!summarize) {
     return null;
   }
 
-  const [packageLines, inputLines] = await Promise.all([
-    summarizePackages(packages, summarize),
-    summarizeInputs(inputs, summarize),
+  const { packages, inputs, systems } = request;
+  const nixpkgs = inputs.findIndex(isNixpkgs);
+  const [notes, dependencies] = await Promise.all([
+    readUpdates(request),
+    nixpkgs < 0 ? [] : readDependencies(systems),
   ]);
-  return { packages: packageLines, inputs: inputLines };
+  const known = [...packages, ...inputs];
+  const updates: Update[] = [
+    ...known.flatMap(({ old, new: latest }, id) =>
+      notes[id] ? [{ id, old, new: latest, ...notes[id] }] : [],
+    ),
+    ...dependencies.map((dependency, index) => ({
+      id: known.length + index,
+      ...dependency,
+    })),
+  ];
+  const summaries = await mapParallel(
+    packPrompts(updates),
+    PARALLEL_PROMPTS,
+    (updates) =>
+      askModel(summarize, PROMPT, {
+        systems: describeSystems(systems),
+        updates,
+      }),
+  );
+
+  const lines = checkedLines(updates, summaries.flat());
+  const all = known.map((_, id) => lines.get(id) ?? []);
+  if (dependencies.length > 0) {
+    // The report doesn't list them on their own.
+    all[packages.length + nixpkgs]!.push(
+      ...dependencies.flatMap(
+        (_, index) => lines.get(known.length + index) ?? [],
+      ),
+    );
+  }
+  return {
+    packages: all.slice(0, packages.length),
+    inputs: all.slice(packages.length),
+  };
 }
 
 try {

@@ -4,11 +4,14 @@ from rich.console import Console
 from rich.style import Style
 from rich.text import Text
 
+from whatsnew.entries import format_summary
+
 PIPED_WIDTH = 120
 MAX_DETAIL_WIDTH = 28
 LINE_INDENT = " " * 6
 SUMMARY_BAR = "│ "
 BULLET = "• "
+LABEL_STYLES = {"action": "bold red", "security": "bold red", "breaking": "bold yellow"}
 
 console = Console(highlight=False, width=None if sys.stdout.isatty() else PIPED_WIDTH)
 
@@ -17,9 +20,12 @@ def print_title(title, count):
     console.print(Text.assemble("\n", (title, "bold cyan"), (f" ({count})", "dim")))
 
 
-def print_summary(text):
+def print_summary(summary):
+    text = Text.assemble(
+        *format_summary(summary, str, lambda code: f"`{code}`", lambda label: (f"{label}:", LABEL_STYLES[summary.kind]))
+    )
     width = console.width - len(LINE_INDENT + SUMMARY_BAR + BULLET)
-    for index, line in enumerate(Text(text).wrap(console, width)):
+    for index, line in enumerate(text.wrap(console, width)):
         prefix = " " * len(BULLET) if index else BULLET
         console.print(Text.assemble(LINE_INDENT, (SUMMARY_BAR, "magenta"), prefix, line))
 

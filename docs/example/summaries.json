@@ -1,27 +1,111 @@
 {
-  "inputs": {
-    "nixpkgs": [
-      "`lib.getExe` now needs `meta.mainProgram`, instead of falling back to the package name.",
-      "SQLite updates to 3.54.1 and Mesa to 26.3.2."
-    ]
-  },
   "packages": {
-    "bun": [
-      "Security release: updates lsquic, c-ares, SQLite, llhttp and BoringSSL."
+    "forgejo": [
+      {
+        "kind": "action",
+        "text": "If you use reverse-proxy authentication, list your proxy's IP or CIDR in `REVERSE_PROXY_TRUSTED_PROXIES`, or logins through it may fail.",
+        "systems": []
+      },
+      {
+        "kind": "security",
+        "text": "The bundled golang.org/x/crypto library gets a security fix, and it no longer accepts `ssh-dss` SSH keys.",
+        "systems": []
+      }
     ],
-    "prek": [
-      "Breaking: naming a hook that doesn't match `--hook-stage` now exits with status 1.",
-      "On Git 2.54 or later, hooks are registered in Git config, per worktree, repository or globally.",
-      "Hooks can be configured in pyproject.toml or Cargo.toml."
+    "immich": [
+      {
+        "kind": "security",
+        "text": "A critical remote code execution flaw in exiftool triggered by file uploads is fixed, so update promptly.",
+        "systems": []
+      }
     ],
-    "yt-dlp": [
-      "Fixes YouTube webpage client extraction and Bilibili download errors.",
-      "Warns clearly about gated YouTube videos."
+    "linux": [
+      {
+        "kind": "security",
+        "text": "A buffer overflow reachable from userspace through keyctl public-key operations is fixed.",
+        "systems": []
+      },
+      {
+        "kind": "security",
+        "text": "An overflow in keyctl signature verification of asymmetric keys is fixed.",
+        "systems": []
+      },
+      {
+        "kind": "change",
+        "text": "Data loss in programs using MADV_FREE is fixed.",
+        "systems": []
+      }
+    ],
+    "nginx": [
+      {
+        "kind": "security",
+        "text": "Fixes several security vulnerabilities, including memory corruption and a memory disclosure flaw, so update nginx.",
+        "systems": []
+      }
     ],
     "tailscale": [
-      "WireGuard handshakes between peers on 1.106 or later include ML-KEM-768, against post-quantum attacks.",
-      "Fixes a node routing connector traffic without enforcing Tailnet Lock signing checks.",
-      "Fixes client logs that could stop uploading after a network outage."
+      {
+        "kind": "security",
+        "text": "Fixes a flaw that let the node route traffic as a connector without checking Tailnet Lock signatures.",
+        "systems": []
+      }
+    ],
+    "bun": [
+      {
+        "kind": "security",
+        "text": "Fixes security issues in Bun's HTTP/3, TLS and DNS handling.",
+        "systems": []
+      },
+      {
+        "kind": "breaking",
+        "text": "Older custom root certificates may now be rejected by Bun's TLS checks.",
+        "systems": []
+      }
+    ],
+    "prek": [
+      {
+        "kind": "breaking",
+        "text": "`prek run` with hook names and `--hook-stage` now exits with status 1 when no named hook matches that stage.",
+        "systems": []
+      },
+      {
+        "kind": "breaking",
+        "text": "If `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, `prek` trusts only the certificates in those paths, so include the public roots you need.",
+        "systems": []
+      }
+    ],
+    "tesseract": [
+      {
+        "kind": "security",
+        "text": "Fixes nine security advisories, plus crashes and hangs on crafted images or model files.",
+        "systems": []
+      },
+      {
+        "kind": "change",
+        "text": "Layout analysis now finds more text, including text inside scan borders and rows made from two columns.",
+        "systems": []
+      }
+    ],
+    "yt-dlp": [
+      {
+        "kind": "change",
+        "text": "YouTube extraction has several fixes, and gated videos now produce a clear warning.",
+        "systems": []
+      },
+      {
+        "kind": "change",
+        "text": "Bilibili downloads that failed with errors should work again.",
+        "systems": []
+      }
+    ]
+  },
+  "inputs": {
+    "llm-agents": [
+      {
+        "kind": "change",
+        "text": "The handy app's webview no longer stays blank on Wayland.",
+        "systems": []
+      }
     ]
   }
 }

@@ -16,6 +16,7 @@ import { resolveModelRoleValue } from "@oh-my-pi/pi-coding-agent/config/model-re
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { discoverSessionAuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-broker-config";
 import {
+  AUTO_THINKING,
   concreteThinkingLevel,
   toReasoningEffort,
 } from "@oh-my-pi/pi-coding-agent/thinking/levels";
@@ -24,11 +25,21 @@ import { getAgentDir } from "@oh-my-pi/pi-utils";
 const MODEL_ROLE = "smol";
 // The role finds the same model at providers with another name for it, or else a similar one.
 const DEFAULT_MODEL = `claude-haiku-5-5:medium,@${MODEL_ROLE}:medium`;
-const MAX_OUTPUT_TOKENS = 8192;
+/** Includes the reasoning, which takes up to 8,000. */
+const MAX_OUTPUT_TOKENS = 20_000;
 const COMPLETION_TIMEOUT_MS = 120_000;
 
 const answerSchema = type({
-  updates: type({ id: "number", lines: "string[]" }).array(),
+  updates: type({
+    id: "number",
+    lines: type({
+      reason: "string",
+      quote: "string",
+      kind: "'action' | 'security' | 'breaking' | 'change'",
+      "systems?": "string[]",
+      text: "string",
+    }).array(),
+  }).array(),
 });
 
 // The only tool the model gets, because the texts it reads are untrusted. It returns the answer and does nothing.
@@ -39,6 +50,7 @@ const answerTool = {
 };
 
 export type Summary = (typeof answerSchema.infer.updates)[number];
+export type SummaryLine = Summary["lines"][number];
 /** Asks the model for summaries of what `data` holds, which it gets as JSON. */
 export type Summarize = (prompt: string, data: unknown) => Promise<Summary[]>;
 
@@ -58,11 +70,17 @@ export async function openModel(): Promise<Summarize | undefined> {
       settings,
     },
   );
-  const { model, thinkingLevel } = resolveModelRoleValue(
+  const resolve = (selector: string) =>
+    resolveModelRoleValue(selector, registry.getAvailable(), { settings });
+  let role = resolve(
     settings.getModelRole(MODEL_ROLE) ? `@${MODEL_ROLE}` : DEFAULT_MODEL,
-    registry.getAvailable(),
-    { settings },
   );
+  if (role.thinkingLevel === AUTO_THINKING) {
+    // Only a session picks an effort for it. Without any, the model reports more that doesn't matter to a system and
+    // misses important changes.
+    role = resolve(`@${MODEL_ROLE}:medium`);
+  }
+  const { model, thinkingLevel } = role;
   if (!model) {
     return undefined;
   }

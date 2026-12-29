@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changelogExcerpt, MAX_EXCERPT_LENGTH } from "./changelog.ts";
+import { findSection, fromVersion } from "./changelog.ts";
 
 test.each([
   ["headings", "Intro.\n## 2.0\nNew.\n## 1.0\nOld.", "## 2.0\nNew.\n"],
@@ -26,7 +26,7 @@ test.each([
     "## 1.0\nOld.\n## 1.5\nMiddle.\n## 2.0\nNew.\n",
   ],
 ])("excerpt of a page with %s", (_, page, excerpt) => {
-  expect(changelogExcerpt(page, "1.0", "2.0")).toBe(excerpt);
+  expect(findSection(page, "1.0", "2.0")).toBe(excerpt);
 });
 
 test.each([
@@ -34,20 +34,14 @@ test.each([
   ["a sentence", "2.0\nFixes a crash in\n1.0 and later.\nNew."],
   ["another version", "## 2.0\nNew.\n## 1.0.1\nMiddle.\n## 11.0\nOther."],
 ])("the old version in %s doesn't end the excerpt", (_, page) => {
-  expect(changelogExcerpt(page, "1.0", "2.0")).toBe(page);
-});
-
-test("a page in an unknown format is kept whole", () => {
-  const page = `v2.0\nv1.0\n${"Text. ".repeat(5_000)}`;
-  expect(changelogExcerpt(page, "1.0", "2.0")).toBe(page);
+  expect(findSection(page, "1.0", "2.0")).toBeUndefined();
 });
 
 test("a final zero can be missing", () => {
   const page = "# cat 2.52\nNew.\n# cat 2.51\nOld.";
-  expect(changelogExcerpt(page, "2.51.0", "2.52.0")).toBe("# cat 2.52\nNew.\n");
+  expect(findSection(page, "2.51.0", "2.52.0")).toBe("# cat 2.52\nNew.\n");
 });
 
-test("a page that is too long starts at the new version", () => {
-  const page = `2.0\n${"x\n".repeat(MAX_EXCERPT_LENGTH)}## 2.0\nNew.`;
-  expect(changelogExcerpt(page, "1.0", "2.0")).toBe("## 2.0\nNew.");
+test("a page without a section for the update starts at the new version", () => {
+  expect(fromVersion("2.0\nMenu.\n## 2.0\nNew.", "2.0")).toBe("## 2.0\nNew.");
 });
