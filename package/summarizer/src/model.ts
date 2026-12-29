@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { type } from "@oh-my-pi/omptype";
 import {
+  type AssistantMessage,
   completeSimple,
   retryTransientCompletion,
   validateToolCall,
@@ -85,6 +86,24 @@ export async function openModel(): Promise<Summarize | undefined> {
     return undefined;
   }
 
+  // Only a session does this by itself. Nothing happens without a broker.
+  const reportUsage = ({
+    provider,
+    model,
+    timestamp,
+    usage,
+  }: AssistantMessage) => {
+    if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0) {
+      registry.authStorage.usage.observe({
+        provider,
+        model,
+        at: timestamp,
+        usage,
+        costUsd: usage.cost.total,
+      });
+    }
+  };
+
   return async (prompt, data) => {
     const response = await retryTransientCompletion(
       () =>
@@ -109,7 +128,7 @@ export async function openModel(): Promise<Summarize | undefined> {
             oneOff: true,
           },
         ),
-      { provider: model.provider },
+      { provider: model.provider, onAttempt: reportUsage },
     );
     if (response.stopReason === "error" || response.stopReason === "aborted") {
       throw new Error(response.errorMessage ?? "the model did not answer");

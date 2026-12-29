@@ -27,6 +27,7 @@ const SYSTEM = {
   drivers: [],
   closure: {},
 };
+const BROKER_TOKEN = "fish";
 const LINE = {
   reason: "cat",
   quote: "New purr",
@@ -38,6 +39,7 @@ let server: Bun.Server<undefined>;
 let home: string;
 let answer: unknown;
 let requests: ChatRequest[];
+let usageReports: { entries: object[] }[];
 
 /** An OpenAI-compatible model that always calls the tool with `answer`. */
 function complete(): Response {
@@ -58,7 +60,10 @@ function complete(): Response {
         },
       ],
     },
-    { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+    {
+      choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
+    },
   ].map(
     (chunk) =>
       `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", ...chunk })}\n\n`,
@@ -80,7 +85,25 @@ beforeAll(() => {
           },
         ),
       "/long": () => new Response(`# 2.0\n${"- New purr.\n".repeat(1_000)}`),
-      "/v1/snapshot": () => new Response("denied", { status: 403 }),
+      "/v1/snapshot": ({ headers }) =>
+        headers.get("authorization") === `Bearer ${BROKER_TOKEN}`
+          ? Response.json({
+              generation: 1,
+              generatedAt: Date.now(),
+              serverNowMs: Date.now(),
+              refresher: {
+                enabled: false,
+                intervalMs: 0,
+                skewMs: 0,
+                nextSweepInMs: 0,
+              },
+              credentials: [],
+            })
+          : new Response("denied", { status: 403 }),
+      "/v1/usage/observed": async (request) => {
+        usageReports.push((await request.json()) as { entries: object[] });
+        return Response.json({ ok: true });
+      },
       "/v1/chat/completions": async (request) => {
         requests.push((await request.json()) as ChatRequest);
         return complete();
@@ -94,6 +117,7 @@ afterAll(() => server.stop(true));
 
 beforeEach(async () => {
   requests = [];
+  usageReports = [];
   answer = { updates: [] };
   home = await mkdtemp(join(tmpdir(), "whatsnew-"));
 });
@@ -302,6 +326,26 @@ test("a malformed answer is asked for again, and then is no summary", async () =
 test("does nothing without omp's settings", async () => {
   expect(await summarize("changelog")).toBeNull();
   expect(await exists(join(home, ".omp"))).toBeFalse();
+});
+
+test("the broker gets the usage of every request, even without a usable answer", async () => {
+  await logIn();
+  answer = { updates: "none" };
+  const program = start(["changelog"], {
+    OMP_AUTH_BROKER_URL: server.url.origin,
+    OMP_AUTH_BROKER_TOKEN: BROKER_TOKEN,
+  });
+  expect(await program.exited).toBe(0);
+  expect(requests).toHaveLength(2);
+  expect(usageReports.flatMap(({ entries }) => entries)).toMatchObject([
+    {
+      provider: "cat",
+      model: "tabby",
+      requests: 2,
+      inputTokens: 20,
+      outputTokens: 6,
+    },
+  ]);
 });
 
 test("a broker that refuses the login is reported on one line", async () => {

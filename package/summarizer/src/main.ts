@@ -2,6 +2,7 @@
  * Reads updates of packages and flake inputs as JSON from standard input, and prints one list of lines for
  * each, empty when there is nothing to say about it. Prints `null` when omp has no model to ask.
  */
+import { postmortem } from "@oh-my-pi/pi-utils";
 import { quoteCheck } from "./grounding.ts";
 import {
   type InputUpdate,
@@ -282,7 +283,7 @@ try {
   await Bun.write(Bun.stdout, JSON.stringify(summaries));
 } catch (error) {
   console.error(`warning: could not log in to a model: ${firstLine(error)}`);
-  process.exit(1);
+  await postmortem.quit(1);
 }
-// The credential store keeps timers running.
-process.exit();
+// The credential store keeps timers running, and sends the last usage report to the broker during the cleanup.
+await postmortem.quit();
