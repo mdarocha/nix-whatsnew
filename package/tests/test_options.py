@@ -58,7 +58,16 @@ def test_edited_file_is_listed_once(whatsnew):
         options(**{"home__file__skill": [file], "programs__cat__skill": [file]})
         for file in ("skill.md (00000000)", "skill.md (11111111)")
     )
-    assert "~ programs.cat.skill and 1 more  skill.md contents changed" in whatsnew(old, new)
+    assert "~ programs.cat.skill and 1 more  skill.md changed" in whatsnew(old, new)
+
+
+def test_file_with_a_hash_on_one_side_only_is_no_change(whatsnew):
+    assert "Options" not in whatsnew(options(exec=["<cat.json>"]), options(exec=["<cat.json> (11111111)"]))
+
+
+def test_file_replaced_by_one_with_a_hash_is_a_change(whatsnew):
+    output = whatsnew(options(exec=["<cat.json>"]), options(exec=["<dog.json> (11111111)"]))
+    assert "~ exec  <cat.json> → <dog.json>\n" in output
 
 
 def test_replaced_file_is_shown_without_its_hash(whatsnew):

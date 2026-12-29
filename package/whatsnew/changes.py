@@ -38,6 +38,11 @@ def input_section(old, new):
     return Section("Flake inputs", changed_entries(old, new, input_entry, lambda a, b: a != b))
 
 
+def revision_label(revision):
+    # Of a package built from a tag, this is the whole reference. Only a commit can be cut.
+    return revision.removeprefix("refs/tags/") if revision.startswith("refs/") else revision[:SHORT_REV_LENGTH]
+
+
 def package_entry(name, old, new):
     package = new or old
     entry = Entry(change_kind(old, new), name, links=package_links(old, new), url=package["homepage"])
@@ -49,7 +54,7 @@ def package_entry(name, old, new):
         entry.update = Update(name, old["version"], new["version"])
     else:
         # Plugins built from a branch can keep a constant version such as `scm-5`.
-        entry.detail = transition(*(side["rev"][:SHORT_REV_LENGTH] for side in (old, new)))
+        entry.detail = transition(*(revision_label(side["rev"]) for side in (old, new)))
     return entry
 
 
