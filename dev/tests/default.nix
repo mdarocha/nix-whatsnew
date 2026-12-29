@@ -31,6 +31,8 @@ let
       ];
     }).config.system.build.toplevel;
 
+  manifest = nixos ./flake/nixos/new.nix + "/whatsnew.json";
+
   home =
     module:
     (import "${inputs.home-manager}/modules" {
@@ -119,6 +121,19 @@ in
             "whatsnew."
           ];
         }}
+      '';
+
+  modules-in-manifest =
+    pkgs.runCommand "whatsnew-modules-in-manifest" { nativeBuildInputs = [ pkgs.jq ]; }
+      ''
+            check() { jq --exit-status "$1" ${manifest} > /dev/null || { echo "failed: $1"; exit 1; }; }
+            check '.modules | contains(["services.nginx"]) and all(. != "services.openssh" and . != "dog")'
+            check '.packages.nginx.modules == ["services.nginx"]'
+            check '.packages.hello.modules == []'
+            check '.moduleFiles | index("nixos/modules/services/web-servers/nginx/default.nix")'
+            check '.moduleFiles | all(startswith("nixos/modules/"))'
+        check '.drivers | contains(["btusb", "loop"])'
+            touch $out
       '';
 
   home-manager-apply =

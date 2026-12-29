@@ -24,5 +24,10 @@
     # Has no effect while the service is disabled.
     openssh.settings.PermitRootLogin = "no";
   };
+  boot.kernelModules = [ "loop" ];
+  hardware.facter.report = {
+    version = 1;
+    hardware.usb_controller = [ { driver_modules = [ "btusb" ]; } ];
+  };
   users.motd = lib.mkIf false "still never shown";
 }

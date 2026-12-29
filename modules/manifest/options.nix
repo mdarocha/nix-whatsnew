@@ -1,4 +1,4 @@
-# Maps the name of every option defined inside the flake to its definitions there.
+# Returns the definitions of every option set inside the flake by name, and the files that declare these options.
 {
   lib,
   root,
@@ -121,6 +121,7 @@ let
       in
       lib.optional (definitions != [ ]) {
         inherit path;
+        files = node.declarations;
         value = serializeOption path node definitions;
       }
     else
@@ -135,7 +136,9 @@ let
 
   collect = path: node: concatMap (option: option.value) (find path node);
 in
-options:
-mapAttrs (_: map (definition: definition.value)) (
-  lib.groupBy (definition: definition.name) (collect [ ] options)
-)
+options: {
+  definitions = mapAttrs (_: map (definition: definition.value)) (
+    lib.groupBy (definition: definition.name) (collect [ ] options)
+  );
+  files = concatMap (option: option.files) (find [ ] options);
+}

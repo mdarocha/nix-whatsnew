@@ -54,33 +54,58 @@ rec {
     path: tree:
     lib.filterAttrs (name: _: !isIgnored (path ++ [ name ])) (removeAttrs tree [ "_module" ]);
 
-  # What enabled modules run often isn't installed for the user.
-  enabledPackages =
+  # The modules that were turned on, with the files that declare them and the packages they hold. A module can
+  # appear several times, and packages outside of any module have null as theirs.
+  enabledModules =
     let
       # `enabled` is that of the closest module with a switch, or null outside of one.
       visitOption =
-        enabled: path: option:
+        scope: path: option:
+        let
+          packages = listedPackages option;
+        in
         if option.type.name == "submodule" then
-          lib.optionals (enabled != false && isSet option && option ? valueMeta.configuration) (
-            visit enabled path option.valueMeta.configuration.options
+          lib.optionals (scope.enabled != false && isSet option && option ? valueMeta.configuration) (
+            visit scope path option.valueMeta.configuration.options
           )
         else
-          lib.optionals (
-            isPackageList option
-            && (enabled == true || enabled == null && lib.any isInFlake option.declarations)
-          ) (listedPackages option);
+          lib.optional
+            (
+              isPackageList option
+              && (scope.enabled == true || scope.enabled == null && lib.any isInFlake option.declarations)
+              && packages != [ ]
+            )
+            {
+              inherit (scope) name;
+              inherit packages;
+              files = [ ];
+            };
 
       visit =
-        inherited: path: tree:
+        outer: path: tree:
         let
-          enabled = if hasSwitch tree then isSet tree.enable && switchIs true tree else inherited;
+          scope =
+            if hasSwitch tree then
+              {
+                name = lib.showOption path;
+                enabled = isSet tree.enable && switchIs true tree;
+              }
+            else
+              outer;
           visitChild =
-            name: node: (if isOption node then visitOption else visit) enabled (path ++ [ name ]) node;
+            name: node: (if isOption node then visitOption else visit) scope (path ++ [ name ]) node;
         in
-        lib.optional (
-          hasSwitch tree && enabled && isOption (tree.package or null) && isDerivation tree.package.value
-        ) tree.package.value
+        lib.optional (hasSwitch tree && scope.enabled) {
+          inherit (scope) name;
+          files = tree.enable.declarations;
+          packages = lib.optional (
+            isOption (tree.package or null) && isDerivation tree.package.value
+          ) tree.package.value;
+        }
         ++ concatLists (mapAttrsToList visitChild (children path tree));
     in
-    visit null [ ];
+    visit {
+      name = null;
+      enabled = null;
+    } [ ];
 }
