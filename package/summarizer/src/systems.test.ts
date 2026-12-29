@@ -27,9 +27,10 @@ test("notes only about modules that are off are left out", () => {
   expect(isUnused("Everything is faster.")).toBeFalse();
 });
 
-test("nothing is left out when the modules aren't known", () => {
+test("the options tell what is on when the manifest doesn't have the modules", () => {
   const isUnused = unusedModuleCheck([{ ...system, modules: null }]);
-  expect(isUnused("`services.bird.enable` needs a cage.")).toBeFalse();
+  expect(isUnused("`services.bird.enable` needs a cage.")).toBeTrue();
+  expect(isUnused("`programs.dog.leash` was removed.")).toBeFalse();
 });
 
 test("only settings that an update mentions are shown", () => {

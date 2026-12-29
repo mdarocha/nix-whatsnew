@@ -20,7 +20,7 @@ def line(text, kind="change", systems=()):
 
 
 def about_packages(*summaries):
-    return {"packages": list(summaries), "inputs": []}
+    return {"packages": list(summaries), "inputs": [], "configurations": []}
 
 
 def inputs(rev):
@@ -68,6 +68,7 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
             }
         ],
         "inputs": [],
+        "configurations": [],
         "systems": [
             {"name": None, "modules": ["a"], "options": {}, "moduleFiles": [], "drivers": [], "closure": {}},
         ],
@@ -77,7 +78,7 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
 
 def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarizer, closures):
     flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "nap-1"], ["glibc-2.44-79", "nap-2", "purr-1.0"])
-    summarizer.answer({"packages": [], "inputs": [[line("glibc 2.44-79.")]]})
+    summarizer.answer({"packages": [], "inputs": [[line("glibc 2.44-79.")]], "configurations": []})
 
     output = whatsnew(inputs(OLD_REV), inputs(NEW_REV), *flags)
 
@@ -99,7 +100,7 @@ def test_older_manifests_do_not_say_what_runs_a_package(whatsnew, summarizer):
 
 
 def test_input_is_summarized_without_the_closures(whatsnew, summarizer):
-    summarizer.answer({"packages": [], "inputs": [[line("New toys.")]]})
+    summarizer.answer({"packages": [], "inputs": [[line("New toys.")]], "configurations": []})
     assert "│ • New toys." in whatsnew(inputs(OLD_REV), inputs(NEW_REV))
     assert summarizer.request["systems"][0]["closure"] == {}
 
@@ -112,7 +113,7 @@ def test_line_names_the_systems_it_is_about(summarizer):
     about = (["home"], ["home", "work"], ["elsewhere"])
     summarizer.answer(about_packages([line("Purrs.", systems=systems) for systems in about]))
 
-    [lines] = request_summaries(report).values()
+    [lines] = request_summaries(report)[0].values()
 
     assert [summary.systems for summary in lines] == [["home"], [], []]
     assert len(summarizer.request["packages"]) == 1

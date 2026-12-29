@@ -9,6 +9,9 @@ WIDTH = 120
 URL_CHARACTERS = ":/?#@!$&'*+,;=%~"
 MAX_GROUP_SIZE = 15
 
+# GitHub's boxes, most urgent first. Lines of another kind only get a quote.
+ALERTS = {"WARNING": {"action", "breaking"}, "IMPORTANT": {"security"}}
+
 SPECIAL = re.compile(r"([\\`*_{}\[\]<>|~])")
 REFERENCE = re.compile(r"([@#])")
 BACKTICKS = re.compile(r"`+")
@@ -51,15 +54,20 @@ def render_details(entry):
     return " · ".join(details)
 
 
+def render_summary(lines, default_alert=None):
+    """Renders a box in the color of the most urgent line."""
+    kinds = {line.kind for line in lines}
+    alert = next((alert for alert, urgent in ALERTS.items() if kinds & urgent), default_alert)
+    items = [f"- {''.join(format_summary(line, escape, code, lambda label: f'**{label}:**'))}" for line in lines]
+    return "\n".join(f"> {line}" for line in ([f"[!{alert}]"] if alert else []) + items)
+
+
 def render_summarized(entry):
     title = f"{entry.kind.emoji} **{render_name(entry)}** {code(entry.detail.plain)}"
     if details := render_details(entry):
         title += f" · {details}"
 
-    summary = "\n".join(
-        f"> - {''.join(format_summary(line, escape, code, lambda label: f'**{label}:**'))}" for line in entry.summary
-    )
-    return f"{title}\n\n{summary}"
+    return f"{title}\n\n{render_summary(entry.summary)}"
 
 
 def cell(text):
@@ -140,18 +148,21 @@ def render_section(section):
     if not section.summarized:
         return fold(f"<b>{section.title}</b> ({section.count})", entries)
 
-    parts = [f"#### {section.title} ({section.count})", *map(render_summarized, section.summarized)]
+    parts = [f"### {section.title} ({section.count})", *map(render_summarized, section.summarized)]
     if rest:
         parts.append(fold(f"{count(rest)} more", entries))
     return "\n\n".join(parts)
 
 
 def render_part(part):
-    blocks = [f"### {escape(part.name)}"] if part.name else []
+    blocks = [f"## 📋 What changes on {escape(part.name)}" if part.name else "## 📋 What changes"]
     if part.message:
         blocks.append(part.message)
-    return "\n\n".join(blocks + [render_section(section) for section in part.sections])
+    if part.overview:
+        blocks.append(render_summary(part.overview, default_alert="NOTE"))
+    return "\n\n".join(blocks + [render_section(section) for section in part.sections]) + "\n"
 
 
-def render(report):
-    return "\n\n".join(["## 📋 What's new", *map(render_part, report.outline(WIDTH))]) + "\n"
+def render_configurations(report):
+    """Returns a page for every configuration that changed, by name."""
+    return {part.name: render_part(part) for part in report.changed_configurations(WIDTH)}

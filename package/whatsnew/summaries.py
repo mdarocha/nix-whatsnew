@@ -4,13 +4,15 @@ import json
 import os
 import subprocess
 
-from whatsnew.closure import compare_closures
-from whatsnew.entries import SummaryLine
+from whatsnew.entries import ADDED, CHANGED, REMOVED, SummaryLine
 from whatsnew.options import fit, merge_definitions, summarize
 
 SUMMARIZER = "WHATSNEW_SUMMARIZER"
 TIMEOUT_SECONDS = 300
 MAX_VALUE_LENGTH = 100
+CHANGE_WIDTH = 120
+# A rewritten script or firewall is worth reading, unlike in the report.
+MAX_CHANGED_LINES = 120
 
 
 def web_address(url):
@@ -30,7 +32,7 @@ def describe_system(comparison):
         "options": options,
         "moduleFiles": manifest.get("moduleFiles", []),
         "drivers": manifest.get("drivers", []),
-        "closure": compare_closures(*comparison.closures),
+        "closure": comparison.closure_changes,
     }
 
 
@@ -57,6 +59,27 @@ def package_updates(report):
     return updates
 
 
+def describe_option(entry):
+    # A model takes a leading `-` for a list item, and what was removed for what was added.
+    name = f"{entry.name} and {entry.more} more" if entry.more else entry.name
+    if entry.kind is ADDED:
+        return f"added {name} = {entry.detail.plain}"
+    if entry.kind is REMOVED:
+        return f"removed {name}, which was {entry.detail.plain}"
+    return "\n  ".join([f"changed {name}: {entry.detail.plain}", *(line.plain for line in entry.lines)])
+
+
+def describe_changes(comparison):
+    """Returns the changed options as the report shows them, with the packages that come and go."""
+    packages = [
+        f"{'added' if entry.kind is ADDED else 'removed'} package {entry.name}: {entry.description}"
+        for entry in comparison.packages.entries
+        if entry.kind is not CHANGED
+    ]
+    options = comparison.options(CHANGE_WIDTH, max_lines=MAX_CHANGED_LINES).entries
+    return {"name": comparison.name, "changes": packages + list(map(describe_option, options))} if options else None
+
+
 def ask(request):
     """Returns the lines about each update, or None when omp isn't set up."""
     result = subprocess.run(
@@ -75,23 +98,27 @@ def printable(line):
     return "".join(character for character in line if character.isprintable())
 
 
-def request_summaries(report):
-    """Returns what a model says about the updates in the report, as `SummaryLine`s by `Update`."""
+def request_summaries(report, with_overviews=False):
+    """Returns what a model says about the report as `SummaryLine`s: about the updates by `Update`, and optionally
+    about the changed options by configuration.
+    """
     packages = package_updates(report)
     repositories = {entry.update: entry.url for entry in report.inputs.entries if entry.update}
-    if not packages and not repositories:
-        return {}
+    configurations = list(filter(None, map(describe_changes, report.comparable))) if with_overviews else []
+    if not packages and not repositories and not configurations:
+        return {}, {}
 
     answer = ask(
         {
             "packages": list(packages.values()),
             "inputs": [{**update._asdict(), "repository": url} for update, url in repositories.items()],
+            "configurations": configurations,
             "systems": [describe_system(comparison) for comparison in report.comparable],
             "listed": sorted({entry.name for comparison in report.comparable for entry in comparison.packages.entries}),
         }
     )
     if answer is None:
-        return {}
+        return {}, {}
 
     names = {comparison.name for comparison in report.comparable}
 
@@ -99,5 +126,11 @@ def request_summaries(report):
         systems = names.intersection(line["systems"])
         return SummaryLine(printable(line["text"]), line["kind"], sorted(systems) if systems != names else [])
 
-    summaries = zip([*packages, *repositories], answer["packages"] + answer["inputs"], strict=True)
-    return {update: [summary_line(line) for line in lines] for update, lines in summaries}
+    updates = zip([*packages, *repositories], answer["packages"] + answer["inputs"], strict=True)
+    return (
+        {update: [summary_line(line) for line in lines] for update, lines in updates},
+        {
+            configuration["name"]: [summary_line({**line, "systems": []}) for line in lines]
+            for configuration, lines in zip(configurations, answer["configurations"], strict=True)
+        },
+    )

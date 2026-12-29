@@ -4,8 +4,10 @@ from threading import Thread
 from time import sleep
 
 import pytest
+from conftest import make_package
 
-from whatsnew.github import COMMENT_MARKER, MAX_COMMENT_LENGTH
+from whatsnew import github as reporter
+from whatsnew.github import MAX_COMMENT_LENGTH
 
 OPTIONS = ({"options": {"cat.sound": ["meow"]}}, {"options": {"cat.sound": ["purr"]}})
 
@@ -15,16 +17,17 @@ class FakeGitHub(BaseHTTPRequestHandler):
         sleep(self.server.delay)
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
-        page = "page=1" in self.path
-        answer = self.server.comments if self.command == "GET" and page else []
+        is_first_page = self.path.endswith("&page=1")
+        answer = self.server.comments if self.command == "GET" and is_first_page else []
         if self.command != "GET":
-            self.server.writes.append((self.command, self.path, body["body"]))
+            self.server.writes.append((self.command, self.path, body and body["body"]))
 
-        self.send_response(self.server.status)
+        self.send_response(204 if self.command == "DELETE" else self.server.status)
         self.end_headers()
-        self.wfile.write(json.dumps(answer).encode())
+        if self.command != "DELETE":
+            self.wfile.write(json.dumps(answer).encode())
 
-    do_GET = do_PATCH = do_POST = respond
+    do_DELETE = do_GET = do_PATCH = do_POST = respond
 
     def log_message(self, *_):
         pass
@@ -61,14 +64,50 @@ def test_new_comment_and_job_summary(github, whatsnew):
     whatsnew(*OPTIONS)
     assert "`meow → purr`" in github.summary.read_text()
     assert github.writes == [
-        ("POST", "/repos/octo/cat/issues/7/comments", f"{COMMENT_MARKER}\n{github.summary.read_text()}")
+        ("POST", "/repos/octo/cat/issues/7/comments", f"<!-- whatsnew:  -->\n{github.summary.read_text()}")
     ]
 
 
-def test_earlier_comment_is_updated(github, whatsnew):
-    github.comments = [{"id": 1, "body": "Nice!"}, {"id": 2, "body": f"{COMMENT_MARKER}\nold"}]
+def test_every_configuration_has_its_comment(github):
+    github.comments = [
+        {"id": 1, "body": "Nice!"},
+        {"id": 2, "body": "<!-- whatsnew: home -->\nold"},
+        {"id": 3, "body": "<!-- whatsnew: garden -->\nold"},
+        {"id": 4, "body": "<!-- whatsnew -->\nabout all of them"},
+    ]
+    reporter.publish({"home": "Purr.", "tom@work --> x": "Nap."})
+    assert github.writes == [
+        ("PATCH", "/repos/octo/cat/issues/comments/2", "<!-- whatsnew: home -->\nPurr."),
+        ("POST", "/repos/octo/cat/issues/7/comments", "<!-- whatsnew: tom@work --%3E x -->\nNap."),
+        ("DELETE", "/repos/octo/cat/issues/comments/3", None),
+        ("DELETE", "/repos/octo/cat/issues/comments/4", None),
+    ]
+
+
+def test_no_comment_without_changes(github, whatsnew):
+    whatsnew(OPTIONS[0], OPTIONS[0])
+    assert not github.writes
+    assert github.summary.read_text() == "No configuration changed.\n"
+
+
+def test_changed_options_have_an_overview(github, whatsnew, summarizer):
+    line = {"text": "Purrs instead.", "kind": "change", "systems": []}
+    summarizer.answer({"packages": [], "inputs": [], "configurations": [[line]]})
     whatsnew(*OPTIONS)
-    assert [write[:2] for write in github.writes] == [("PATCH", "/repos/octo/cat/issues/comments/2")]
+    assert summarizer.request["configurations"] == [{"name": None, "changes": ["changed cat.sound: meow → purr"]}]
+    assert "> [!NOTE]\n> - Purrs instead.\n" in github.writes[0][2]
+
+
+def test_model_is_told_what_was_removed(github, whatsnew, summarizer):
+    old = {"options": {"dog.enable": [True]}, "packages": {"dog": make_package("1.0", description="Barks")}}
+    summarizer.answer(None)
+    whatsnew(old, {"options": {"cat.enable": [True], "cat.toys": [["ball"]]}})
+    assert summarizer.request["configurations"][0]["changes"] == [
+        "removed package dog: Barks",
+        "added cat.enable = true",
+        'added cat.toys = ["ball"]',
+        "removed dog.enable, which was true",
+    ]
 
 
 def test_long_report_links_to_the_job_summary(github, whatsnew):

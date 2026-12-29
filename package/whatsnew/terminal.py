@@ -67,5 +67,7 @@ def print_report(report):
             console.print(Text.assemble("\n", (part.name, "bold magenta")))
         if part.message:
             console.print(f"  {part.message}")
+        for summary in part.overview:
+            print_summary(summary)
         for section in part.sections:
             print_section(section)

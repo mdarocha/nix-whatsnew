@@ -72,7 +72,7 @@ def diff_lines(old, new, width):
     return [line for line in list(changes)[2:] if not line.startswith("@@")]
 
 
-def describe_change(old, new, width):
+def describe_change(old, new, width, max_lines):
     """Returns the change on one line, or None when it needs a diff."""
     if show_short(old) == show_short(new):
         return Text.assemble((show_short(new), "dim"), " changed")
@@ -85,40 +85,40 @@ def describe_change(old, new, width):
         return inline if inline.cell_len <= width else None
 
     lines = diff_lines(old, new, width)
-    if len(lines) <= MAX_DIFF_LINES:
+    if len(lines) <= max_lines:
         return None
 
     added = sum(line.startswith("+") for line in lines)
     return Text.assemble((f"+{added}", "green"), " ", (f"-{len(lines) - added}", "red"), " lines")
 
 
-def diff(old, new, width):
+def diff(old, new, width, max_lines):
     lines = diff_lines(old, new, width)
     shown = []
-    for line in lines[:MAX_DIFF_LINES]:
+    for line in lines[:max_lines]:
         text = fit(f"{line[0]} {line[1:]}", width)
         text.stylize("green" if line.startswith("+") else "red")
         shown.append(text)
 
-    if len(lines) > MAX_DIFF_LINES:
-        shown.append(Text(f"… {len(lines) - MAX_DIFF_LINES} more", "dim"))
+    if len(lines) > max_lines:
+        shown.append(Text(f"… {len(lines) - max_lines} more", "dim"))
     return shown
 
 
-def option_entry(kind, names, old, new, width):
+def option_entry(kind, names, old, new, width, max_lines):
     entry = Entry(kind, names[0], more=len(names) - 1)
     available = width - entry.title().cell_len
 
     if kind is not CHANGED:
         entry.detail = fit(summarize(new if kind is ADDED else old), available)
-    elif description := describe_change(old, new, available):
+    elif description := describe_change(old, new, available, max_lines):
         entry.detail = description
     else:
-        entry.lines = diff(old, new, width)
+        entry.lines = diff(old, new, width, max_lines)
     return entry
 
 
-def option_section(old_options, new_options, width):
+def option_section(old_options, new_options, width, max_lines=MAX_DIFF_LINES):
     # One edited file often reaches several options, such as a skill linked into every agent.
     groups = defaultdict(list)
 
@@ -136,5 +136,5 @@ def option_section(old_options, new_options, width):
     entries = []
     for group in groups.values():
         kind, _, old, new = group[0]
-        entries.append(option_entry(kind, [name for _, name, _, _ in group], old, new, width))
+        entries.append(option_entry(kind, [name for _, name, _, _ in group], old, new, width, max_lines))
     return Section("Options", entries, aligned=False)
