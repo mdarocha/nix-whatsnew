@@ -38,8 +38,12 @@ let
     derivation:
     let
       name = "<${lib.getName derivation}>";
-      attrs = derivation.drvAttrs or { };
-      contents = attrs.text or attrs.value or null;
+      # Wrappers such as `nodejs` warn when their `drvAttrs` are read.
+      contents =
+        if derivation ? text || derivation ? value then
+          derivation.drvAttrs.text or derivation.drvAttrs.value or null
+        else
+          null;
       hash = builtins.hashString "sha256" (stripStorePaths (builtins.toJSON contents));
     in
     if contents == null then name else "${name} (${builtins.substring 0 8 hash})";
