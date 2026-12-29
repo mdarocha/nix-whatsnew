@@ -30,8 +30,10 @@ let
       enable = builtins.tryEval tree.enable.value;
     in
     hasSwitch tree && enable.success && enable.value == state;
+  # Aliases are left out like in `hasSwitch`; their packages are listed by the option they point to.
   isPackageList =
-    option: option.type.name == "listOf" && lib.hasInfix "package" option.type.description;
+    option:
+    option ? default && option.type.name == "listOf" && lib.hasInfix "package" option.type.description;
 
   # Neovim plugins with settings are attribute sets.
   toPackages = map (item: item.plugin or item);
