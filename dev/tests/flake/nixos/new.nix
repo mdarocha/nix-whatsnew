@@ -5,7 +5,8 @@
   cat = {
     sound = "purr";
     toys = [
-      pkgs.figlet
+      # Like `nodejs`, which warns when its `drvAttrs` are read.
+      (pkgs.figlet // { drvAttrs = throw "drvAttrs read"; })
       { plugin = pkgs.lolcat; }
     ];
   };
