@@ -82,13 +82,14 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
                 "machine": None,
                 "closure": {},
                 "installed": {},
+                "dependencies": {},
             },
         ],
     }
 
 
 def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarizer, closures):
-    flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "nap-1"], ["glibc-2.44-79", "nap-2", "purr-1.0"])
+    flags = closures(["glibc-2.44-57", "glibc-2.44-57-bin", "nap-1", "toy-0.9"], ["glibc-2.44-79", "nap-2", "purr-1.0"])
     summarizer.answer({"packages": [], "inputs": [[line("glibc 2.44-79.")]], "configurations": []})
 
     output = whatsnew(inputs(OLD_REV), inputs(NEW_REV), *flags)
@@ -98,8 +99,14 @@ def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarize
         {"name": "cats", "repository": "https://github.com/octo/cat", "old": OLD_REV, "new": NEW_REV}
     ]
     [system] = summarizer.request["systems"]
-    assert system["closure"] == {"glibc": [["2.44-57"], ["2.44-79"]], "nap": [["1"], ["2"]], "purr": [[], ["1.0"]]}
+    assert system["closure"] == {
+        "glibc": [["2.44-57"], ["2.44-79"]],
+        "nap": [["1"], ["2"]],
+        "purr": [[], ["1.0"]],
+        "toy": [["0.9"], []],
+    }
     assert system["installed"] == {"glibc": {"2.44-79": ["toy"]}, "nap": {"2": ["toy"]}, "purr": {"1.0": ["toy"]}}
+    assert system["dependencies"] == {"toy": ["glibc", "nap", "purr"]}
     assert system["options"]["cat.food.bowls"] == "1"
     assert len(system["options"]["cat.food.kind"]) == MAX_VALUE_LENGTH
 

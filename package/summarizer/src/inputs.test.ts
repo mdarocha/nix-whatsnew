@@ -15,6 +15,7 @@ const system: System = {
   machine: null,
   closure: {},
   installed: {},
+  dependencies: {},
 };
 
 let pages: Record<string, unknown>;

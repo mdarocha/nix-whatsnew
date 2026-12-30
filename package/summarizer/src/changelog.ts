@@ -1,4 +1,5 @@
 /** Finds the part of a page with release notes that is about an update. */
+import { isBetween } from "./versions.ts";
 
 /** A line that could be the title of a version's section. */
 interface Title {
@@ -85,6 +86,26 @@ export function findSection(
       .sort((a, b) => b.length - a.length);
     if (longest) {
       return longest;
+    }
+  }
+  return undefined;
+}
+
+/** Returns the notes above the old version, for a page that leaves out the newest releases. */
+export function notesSince(
+  page: string,
+  oldVersion: string,
+  newVersion: string,
+): string | undefined {
+  for (const { start: end, style } of findTitles(page, oldVersion)) {
+    const newer = page.slice(0, end);
+    const title = [...newer.matchAll(/^(.*?)(\d+(?:[._-]\d+)*)/gm)].find(
+      ([, before = "", version = ""]) =>
+        titleStyle(before) === style &&
+        isBetween(version, oldVersion, newVersion),
+    );
+    if (title) {
+      return newer.slice(title.index);
     }
   }
   return undefined;

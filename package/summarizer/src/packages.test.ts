@@ -174,3 +174,27 @@ test("Neovim's releases only say how to install it, so its news are read", async
     releaseNotes: expect.arrayContaining([LONG_NOTE]),
   });
 });
+
+test("fixed vulnerabilities say what they are about, when anyone knows", async () => {
+  const osv = "https://api.osv.dev/v1/vulns";
+  const changelog = "https://example.org/cat-2.0/NEWS";
+  pages[changelog] =
+    "## 2.0\n- Fixes CVE-2026-10001, CVE-2026-10002 and CVE-2026-10003.\n## 1.0\n- Fixes CVE-2026-10000.";
+  pages[`${osv}/DEBIAN-CVE-2026-10001`] = { details: "When built\nwith fur." };
+  pages[`${osv}/CVE-2026-10002`] = { details: "On rainy days." };
+  expect(await readPackageNotes({ ...update, changelog })).toMatchObject({
+    fixedVulnerabilities: [
+      "CVE-2026-10001: When built with fur.",
+      "CVE-2026-10002: On rainy days.",
+      "CVE-2026-10003",
+    ],
+  });
+});
+
+test("a changelog that leaves out the newest release isn't read past the old version", async () => {
+  const changelog = "https://example.org/cat/NEWS?h=v2.0";
+  pages[changelog] = "cat 1.9\n- Purrs.\ncat 1.0\n- Naps.";
+  expect(await readPackageNotes({ ...update, changelog })).toEqual({
+    releaseNotes: ["cat 1.9", "- Purrs."],
+  });
+});

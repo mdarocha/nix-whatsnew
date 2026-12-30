@@ -27,11 +27,18 @@ def describe_installed(comparison):
         hidden = len(names) - MAX_DEPENDENTS
         return [*sorted(names)[:MAX_DEPENDENTS], *([f"and {hidden} more"] if hidden > 0 else [])]
 
+    dependents, _ = comparison.references
     return {
-        name: {version: shorten(names) for version, names in sorted(comparison.dependents[name].items())}
+        name: {version: shorten(names) for version, names in sorted(dependents[name].items())}
         for name in comparison.closure_changes
-        if name in comparison.dependents
+        if name in dependents
     }
+
+
+def describe_dependencies(comparison):
+    """Returns what each package that differs refers to, which shows the optional features it's built with."""
+    _, dependencies = comparison.references
+    return {name: sorted(dependencies[name]) for name in comparison.closure_changes if name in dependencies}
 
 
 def describe_system(comparison):
@@ -49,6 +56,7 @@ def describe_system(comparison):
         "machine": manifest.get("machine"),
         "closure": comparison.closure_changes,
         "installed": describe_installed(comparison),
+        "dependencies": describe_dependencies(comparison),
     }
 
 

@@ -18,6 +18,8 @@ export interface System {
   closure: Record<string, [string[], string[]]>;
   /** What needs each installed version of the packages in `closure`. Empty when the system isn't built. */
   installed: Record<string, Record<string, string[]>>;
+  /** What the installed versions of the packages in `closure` refer to. */
+  dependencies: Record<string, string[]>;
 }
 
 /** Enough to tell which parts of a system are configured, such as `services.nginx`. */
@@ -80,6 +82,18 @@ export function describeInstalled(
         : [];
     }),
   );
+}
+
+/** Returns what a package refers to, by system. Without a built system there is no `builtWith`, not an empty one. */
+export function describeDependencies(
+  systems: System[],
+  name: string,
+): { builtWith?: Record<string, string> } {
+  const known = systems.flatMap((system) => {
+    const dependencies = system.dependencies[name];
+    return dependencies ? [[label(system), dependencies.join(" ")]] : [];
+  });
+  return known.length > 0 ? { builtWith: Object.fromEntries(known) } : {};
 }
 
 const MAX_SETTINGS = 12;

@@ -25,6 +25,7 @@ import {
 } from "./packages.ts";
 import { PROMPT, REVIEW } from "./prompts.ts";
 import {
+  describeDependencies,
   describeInstalled,
   describeSystems,
   mentionedSettings,
@@ -56,7 +57,8 @@ const PACKAGE_BUDGET: Budget = {
 const INPUT_BUDGET: Budget = {
   releaseNotes: 6000,
   commits: 2000,
-  diff: 3000,
+  // Commit messages alone don't show what a later commit undid.
+  diff: 20_000,
   page: 2500,
 };
 const DEPENDENCY_BUDGET: Budget = {
@@ -257,6 +259,7 @@ async function readUpdates(request: Request): Promise<Omit<Update, "id">[][]> {
                 description: update.description,
                 ...(usedBy.length > 0 && { usedBy }),
                 installed: describeInstalled(systems, update.name),
+                ...describeDependencies(systems, update.name),
                 ...present(notes, PACKAGE_BUDGET, systems),
               },
               entries: Object.values(notes).flat(),
@@ -306,6 +309,7 @@ async function answer(request: Request): Promise<Answer | null> {
         old,
         new: latest,
         installed: describeInstalled(systems, name),
+        ...describeDependencies(systems, name),
         ...present(notes, DEPENDENCY_BUDGET, systems),
       },
       entries: Object.values(notes).flat(),

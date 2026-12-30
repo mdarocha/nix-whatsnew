@@ -1,5 +1,5 @@
 /** Collects what is known about the update of a package: release notes first, then the changes to its source. */
-import { findSection, fromVersion } from "./changelog.ts";
+import { findSection, fromVersion, notesSince } from "./changelog.ts";
 import {
   addressRevision,
   type Forge,
@@ -8,6 +8,7 @@ import {
 } from "./forge.ts";
 import { fetchText, readPage } from "./http.ts";
 import {
+  describeVulnerabilities,
   knownFile,
   knownPage,
   knownRepository,
@@ -32,6 +33,7 @@ const KERNEL_HOMEPAGE = "https://www.kernel.org/";
 // Shorter notes only name the version or link to a list of commits.
 const MIN_NOTES_LENGTH = 200;
 const FILE_LINK = /https:\/\/[^\s)>\]]+\.(?:md|txt|rst)/;
+const VULNERABILITY = /\bCVE-\d{4}-\d{4,}\b/g;
 
 export interface PackageUpdate {
   name: string;
@@ -167,7 +169,9 @@ async function readWebsite(
   const page = (await fetchText(address)) || (await readPage(address));
   const isAboutUpdate = address.includes(latest);
   const notes =
-    findSection(page, old, latest) ?? (isAboutUpdate ? page : undefined);
+    findSection(page, old, latest) ??
+    notesSince(page, old, latest) ??
+    (isAboutUpdate ? page : undefined);
   return { notes, page: fromVersion(page, latest) };
 }
 
@@ -229,9 +233,13 @@ export async function readPackageNotes(
   }
 
   const changelog = knownFile(update.name, update.new) ?? update.changelog;
-  const [notes, fixedVulnerabilities] = await Promise.all([
+  const [notes, listed] = await Promise.all([
     readNotes({ ...update, changelog }),
     readFixedVulnerabilities(update.name, update.old, update.new),
+  ]);
+  const named = notes.releaseNotes?.join("\n").match(VULNERABILITY) ?? [];
+  const fixedVulnerabilities = await describeVulnerabilities([
+    ...new Set([...listed, ...named]),
   ]);
   const found = Object.entries({
     ...notes,

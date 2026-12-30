@@ -27,6 +27,7 @@ const SYSTEM = {
   machine: null,
   closure: {},
   installed: { cat: { "1.0": ["dog"], "2.0": ["system-path"] } },
+  dependencies: { cat: ["fur"] },
 };
 const BROKER_TOKEN = "fish";
 const LINE = {
@@ -235,6 +236,7 @@ test("asks a model of omp about the part between the versions", async () => {
         installed: {
           home: "1.0 needed by dog; 2.0 needed by system-path",
         },
+        builtWith: { home: "fur" },
         releaseNotes: "## 2.0\nNew purr. Set boot.cat.door.sizes.",
         settings: { home: ["boot.cat.door.sizes = [1]"] },
       },
