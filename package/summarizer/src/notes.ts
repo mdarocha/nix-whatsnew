@@ -1,25 +1,8 @@
-/** Cuts release notes, commits and diffs down to what is worth the model's attention. */
+/** Splits release notes, commits and diffs into entries, and shortens them for the first look of the model. */
 import type { Commit, FileChange } from "./forge.ts";
-
-const SECURITY =
-  /\b(?:CVEs?\b|GHSA-|RCE\b|remote code|security|vulnerab|exploit|privilege|bypass|overflow|out[- ]of[- ]bounds|use[- ]after[- ]free|denial[- ]of[- ]service)/i;
-const BREAKING =
-  /\b(?:breaking|incompatib|removed\b|dropp?(?:ed|s)?\b.*\bsupport|deprecat|migrat|no longer|now requires?|must\b|by default|default(?:s|ed)? (?:to|value|changed)|regress|corrupt|data loss)/i;
-const BREAKING_HEADING =
-  /breaking|security|incompatib|deprecat|removed|removal|migrat|upgrad/i;
-const FAILURE = /\b(?:crash|hang|freez|deadlock|leak|fail)/i;
-/** Entries about building, testing or documenting a project. */
-const INTERNAL =
-  /^\s*(?:[-*•+o]\s+)?(?:\*\*)?(?:build|ci|cmake|configure|autotools|meson|msvc|tests?(?:\/\w+|\d+)?|docs?|man(?: page)?|examples?|tidy-up|typos?|refactor)\b[^\s]*(?:\*\*)?:/i;
 
 const HEADING = /^(?:#{1,6} .+|\*\* .+|\S.*\n(?:={3,}|-{3,}))$/;
 const ITEM = /^(?: {0,2})(?:[-*•+o]|\d+[.)])\s/;
-
-/** Entries and sections about other platforms than this one. */
-const OTHER_PLATFORM = new RegExp(
-  `^\\W*(?:\\w+ )?(?:android|containers?|docker|freebsd|helm|ios|kubernetes|netbsd|openbsd|synology|tvos|windows|${process.platform === "darwin" ? "linux" : "macos|os x"})\\b`,
-  "i",
-);
 
 const HTML_COMMENT = /<!--.*?-->/gs;
 const IMAGE = /!\[[^\]]*\]\([^)]*\)|<img[^>]*>/g;
@@ -43,7 +26,7 @@ const ROUTINE_COMMIT =
   /^(?:merge\b|bump\b|maintainers\b|(?:chore|ci|test|tests|docs?|style|build)(?:\([^)]*\))?!?:|\[?(?:ci|tests?|docs?)\]?:|update (?:flake|lock|dependenc|translation|changelog|readme)|flake\.lock|release\b|v?\d+(?:\.\d+)+$)/i;
 const ROUTINE_FILE =
   /(?:^|\/)(?:hashes|sources?|versions?)\.json$|(?:^|\/)(?:\.github|\.gitlab|\.forgejo|ci|tests?|testing|__tests__|spec|docs?|man|examples?|vendor|maintainers|node_modules|po|locales?|translations?|fixtures|snapshots)\/|(?:\.lock|lock\.(?:json|yaml)|-lock\.json|go\.sum|\.(?:md|po|pot|svg|snap|min\.js|map|rst|adoc|txt|test\.\w+|gitlab-ci\.yml)|_test\.\w+)$/i;
-const MAX_COMMIT_LENGTH = 400;
+const MAX_COMMIT_LENGTH = 1500;
 const NOTES_FILE =
   /(?:^|\/)(?:news|changes|changelog(?=\.)|history|release[-_]?notes?)(?:\.(?:md|txt|rst|adoc))?$|(?:^|\/)(?:release[-_]?notes|changelogs?|news)\/.+\.(?:md|txt|rst|adoc|nix)$/i;
 
@@ -83,11 +66,6 @@ export function clean(text: string): string {
     .trim();
 }
 
-/** Whether any of the notes are about a security fix. */
-export function mentionsSecurity(notes: object): boolean {
-  return SECURITY.test(JSON.stringify(notes));
-}
-
 /** Splits a text into headings, list items and paragraphs. */
 export function splitBlocks(text: string): string[] {
   const blocks: string[] = [];
@@ -112,82 +90,6 @@ export function splitBlocks(text: string): string[] {
     paragraph = false;
   }
   return blocks;
-}
-
-function importance(block: string, terms: RegExp | undefined): number {
-  return (
-    (SECURITY.test(block) ? 4 : 0) +
-    (terms?.test(block) ? 4 : 0) +
-    (BREAKING.test(block) ? 3 : 0) +
-    (FAILURE.test(block) ? 1 : 0) -
-    (INTERNAL.test(block) || OTHER_PLATFORM.test(block) ? 6 : 0)
-  );
-}
-
-/**
- * Keeps the most important blocks that fit, in their order and with their headings. `terms` matches the names of
- * what a system uses.
- */
-export function fitBlocks(
-  blocks: string[],
-  maxLength: number,
-  terms?: RegExp,
-): string {
-  const headings = new Map<number, number>();
-  let heading: number | undefined;
-  const items = blocks.flatMap((block, index) => {
-    if (HEADING.test(block)) {
-      heading = index;
-      return [];
-    }
-    if (heading !== undefined) {
-      headings.set(index, heading);
-    }
-    const title = heading === undefined ? "" : blocks[heading]!;
-    return [
-      {
-        index,
-        block,
-        rank:
-          importance(block, terms) +
-          (BREAKING_HEADING.test(title) ? 4 : 0) -
-          (OTHER_PLATFORM.test(title) ? 8 : 0),
-      },
-    ];
-  });
-
-  const chosen = new Set<number>();
-  let length = 0;
-  let omitted = 0;
-  for (const { index, block } of items.toSorted((a, b) => b.rank - a.rank)) {
-    const title = headings.get(index);
-    const added =
-      block.length +
-      (title === undefined || chosen.has(title) ? 0 : blocks[title]!.length);
-    if (length + added > maxLength) {
-      omitted++;
-      continue;
-    }
-    length += added;
-    chosen.add(index);
-    if (title !== undefined) {
-      chosen.add(title);
-    }
-  }
-
-  const kept = blocks.filter((_, index) => chosen.has(index));
-  if (omitted > 0) {
-    kept.push(`[${omitted} less important entries left out]`);
-  }
-  return kept.join("\n");
-}
-
-export function fitNotes(
-  text: string,
-  maxLength: number,
-  terms?: RegExp,
-): string {
-  return fitBlocks(splitBlocks(clean(text)), maxLength, terms);
 }
 
 /**
@@ -246,12 +148,8 @@ export function notesInPatches(files: FileChange[]): string {
     .join("\n\n");
 }
 
-/** Leaves out merges, updates of dependencies and trailers. */
-export function fitCommits(
-  commits: Commit[],
-  maxLength: number,
-  terms?: RegExp,
-): string {
+/** Returns one entry for each commit, without merges, updates of dependencies and trailers. */
+export function describeCommits(commits: Commit[]): string[] {
   const messages = commits
     .map(({ message }) => message.replaceAll("\r", ""))
     .filter((message) => !ROUTINE_COMMIT.test(message))
@@ -259,20 +157,20 @@ export function fitCommits(
       const [title = "", ...body] = message.split("\n");
       const details = clean(
         body.filter((line) => !TRAILER.test(line.trim())).join("\n"),
-      );
-      const isWorthIt = SECURITY.test(details) || BREAKING.test(details);
-      return `- ${title}${isWorthIt ? `\n  ${details.slice(0, MAX_COMMIT_LENGTH).replaceAll("\n", "\n  ")}` : ""}`;
+      ).slice(0, MAX_COMMIT_LENGTH);
+      return details
+        ? `- ${title}\n  ${details.replaceAll("\n", "\n  ")}`
+        : `- ${title}`;
     });
-  return fitBlocks([...new Set(messages)], maxLength, terms);
+  return [...new Set(messages)];
 }
 
-/** Keeps the smaller patches, so that more files fit. Those of `used` files come first. */
-export function fitPatches(
+/** Returns one entry for each file: those of `used` files first, then the smaller ones, so that more of them fit. */
+export function describePatches(
   files: FileChange[],
-  maxLength: number,
   used: ReadonlySet<string> = new Set(),
-): string {
-  const candidates = files
+): string[] {
+  return files
     .filter(
       ({ path, patch }) =>
         patch && (used.has(path) || !ROUTINE_FILE.test(path)),
@@ -281,21 +179,66 @@ export function fitPatches(
       (a, b) =>
         Number(used.has(b.path)) - Number(used.has(a.path)) ||
         a.patch.length - b.patch.length,
-    );
+    )
+    .map(({ path, patch }) => `--- ${path}\n${patch.trim()}`);
+}
 
-  const kept: string[] = [];
-  let length = 0;
-  for (const { path, patch } of candidates) {
-    if (length + patch.length <= maxLength) {
-      length += patch.length;
-      kept.push(`--- ${path}\n${patch.trim()}`);
+/** Counts the commits of each area that their titles start with, such as `net: phy: Fix it`. */
+function listAreas(entries: string[]): string {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    const area = /^- ([^:\n]{1,40}):/.exec(entry)?.[1] ?? "other";
+    counts.set(area, (counts.get(area) ?? 0) + 1);
+  }
+  return [...counts]
+    .toSorted(([, a], [, b]) => b - a)
+    .map(([area, count]) => `${area} (${count})`)
+    .join(", ");
+}
+
+const MIN_ENTRY_LENGTH = 100;
+
+/** Shortens the entries until they fit, or lists what they are about when there are too many of them. */
+export function outline(
+  entries: string[],
+  maxLength: number,
+  maxTitles = maxLength,
+): string {
+  const whole = entries.join("\n");
+  if (whole.length <= maxLength) {
+    return whole;
+  }
+
+  const shorten = (limit: number) =>
+    entries.map((entry) =>
+      entry.length > limit ? `${entry.slice(0, limit).trimEnd()} […]` : entry,
+    );
+  for (const limit of [1200, 600, 300, 180, MIN_ENTRY_LENGTH]) {
+    const text = shorten(limit).join("\n");
+    if (text.length <= maxLength) {
+      return `${text}\n[entries are cut, search_update has them in full]`;
     }
   }
-  const omitted = files.length - kept.length;
-  if (kept.length > 0 && omitted > 0) {
-    kept.push(`[changes to ${omitted} other files left out]`);
+
+  if (entries.every((entry) => entry.startsWith("- "))) {
+    const titles = entries
+      .map((entry) => entry.split("\n", 1).join())
+      .join("\n");
+    if (titles.length <= maxTitles) {
+      return `${titles}\n[only the titles, search_update has the details]`;
+    }
+    return `[${entries.length} entries, too many to show. Find them with search_update. They are about: ${listAreas(entries).slice(0, maxLength)}]`;
   }
-  return kept.join("\n");
+  const kept: string[] = [];
+  let length = 0;
+  for (const entry of shorten(180)) {
+    length += entry.length + 1;
+    if (length > maxLength) {
+      break;
+    }
+    kept.push(entry);
+  }
+  return `${kept.join("\n")}\n[${entries.length - kept.length} more entries, find them with search_update]`;
 }
 
 /** Compares two texts line by line, like `diff --unified=1`. */

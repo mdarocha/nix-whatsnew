@@ -16,7 +16,7 @@ interface ChatRequest {
   reasoning_effort?: string;
   messages: { role: string; content: unknown }[];
   model: string;
-  tools: unknown[];
+  tools?: unknown[];
 }
 
 const SYSTEM = {
@@ -24,8 +24,9 @@ const SYSTEM = {
   modules: ["services.cat"],
   options: { "boot.cat.door.sizes": "[1]", "fish.kind": "cod" },
   moduleFiles: [],
-  drivers: [],
+  machine: null,
   closure: {},
+  installed: { cat: { "1.0": ["dog"], "2.0": ["system-path"] } },
 };
 const BROKER_TOKEN = "fish";
 const LINE = {
@@ -38,15 +39,21 @@ const LINE = {
 let server: Bun.Server<undefined>;
 let home: string;
 let answer: unknown;
+/** What the model looks up before it answers. */
+let lookups: { name: string; arguments: object }[];
 let requests: ChatRequest[];
 let usageReports: { entries: object[] }[];
 
-/** An OpenAI-compatible model that always calls the tool with `answer`. */
+/** An OpenAI-compatible model that calls the tools with `lookups` one by one, and then always with `answer`. */
 function complete(): Response {
+  const next = lookups.shift() ?? {
+    name: "report_summaries",
+    arguments: answer,
+  };
   const call = {
     index: 0,
-    id: "call",
-    function: { name: "report_summaries", arguments: JSON.stringify(answer) },
+    id: `call${requests.length}`,
+    function: { name: next.name, arguments: JSON.stringify(next.arguments) },
   };
   const chunks = [
     {
@@ -105,7 +112,12 @@ beforeAll(() => {
         return Response.json({ ok: true });
       },
       "/v1/chat/completions": async (request) => {
-        requests.push((await request.json()) as ChatRequest);
+        const body = (await request.json()) as ChatRequest;
+        if (!body.tools) {
+          // omp first finds out how to set the effort of a model it doesn't know.
+          return new Response("", { status: 400 });
+        }
+        requests.push(body);
         return complete();
       },
     },
@@ -119,6 +131,7 @@ beforeEach(async () => {
   requests = [];
   usageReports = [];
   answer = { updates: [] };
+  lookups = [];
   home = await mkdtemp(join(tmpdir(), "whatsnew-"));
 });
 
@@ -126,7 +139,7 @@ afterEach(() => rm(home, { recursive: true }));
 
 async function logIn({
   models = [{ id: "tabby" }] as object[],
-  config = { modelRoles: { smol: "cat/tabby" } } as object,
+  config = { modelRoles: { default: "cat/tabby" } } as object,
 } = {}): Promise<void> {
   const agent = join(home, ".omp", "agent");
   await mkdir(agent, { recursive: true });
@@ -167,7 +180,6 @@ function start(
         inputs: [],
         configurations: [],
         systems: [SYSTEM],
-        listed: ["cat"],
         ...request,
       }),
     ]),
@@ -179,12 +191,22 @@ async function summarize(...pages: string[]): Promise<unknown> {
   return JSON.parse(await start(pages).stdout.text())?.packages ?? null;
 }
 
-function sentUpdates(request = 0): Record<string, unknown>[] {
-  return JSON.parse(String(requests[request]!.messages.at(-1)!.content))
-    .updates;
+function sentData(request = 0) {
+  const message = requests[request]!.messages.find(
+    ({ role }) => role === "user",
+  );
+  return JSON.parse(String(message!.content)) as {
+    systems: object[];
+    updates: Record<string, unknown>[];
+  };
 }
 
-test("asks the smol model of omp about the part between the versions", async () => {
+/** What the model was told about its last call before a request. */
+function lastResult(request: number): string {
+  return String(requests[request]!.messages.at(-1)!.content);
+}
+
+test("asks a model of omp about the part between the versions", async () => {
   await logIn();
   answer = { updates: [{ id: 0, lines: [LINE] }] };
 
@@ -193,10 +215,8 @@ test("asks the smol model of omp about the part between the versions", async () 
     [],
   ]);
 
-  expect(requests).toHaveLength(1);
   expect(requests[0]!.model).toBe("tabby");
-  expect(requests[0]!.tools).toHaveLength(1);
-  expect(JSON.parse(String(requests[0]!.messages.at(-1)!.content))).toEqual({
+  expect(sentData()).toEqual({
     systems: [
       {
         name: "home",
@@ -212,6 +232,9 @@ test("asks the smol model of omp about the part between the versions", async () 
         package: "cat",
         description: null,
         usedBy: ["home: services.cat"],
+        installed: {
+          home: "1.0 needed by dog; 2.0 needed by system-path",
+        },
         releaseNotes: "## 2.0\nNew purr. Set boot.cat.door.sizes.",
         settings: { home: ["boot.cat.door.sizes = [1]"] },
       },
@@ -219,34 +242,92 @@ test("asks the smol model of omp about the part between the versions", async () 
   });
 });
 
-test("uses Haiku with medium effort unless omp has another smol model", async () => {
+test("uses Sonnet with medium effort when omp has it", async () => {
   await logIn({
-    models: [{ id: "tabby" }, { id: "claude-haiku-5-5", reasoning: true }],
-    config: {},
+    models: [{ id: "tabby" }, { id: "claude-sonnet-5-6", reasoning: true }],
   });
   await summarize("changelog");
   expect(requests[0]).toMatchObject({
-    model: "claude-haiku-5-5",
+    model: "claude-sonnet-5-6",
     reasoning_effort: "medium",
   });
 });
 
-test("automatic effort is medium, because only a session can pick one", async () => {
+test("another model can be chosen, whose automatic effort is medium", async () => {
   await logIn({
-    models: [{ id: "tabby", reasoning: true }],
-    config: { modelRoles: { smol: "cat/tabby:auto" } },
+    models: [{ id: "tabby" }, { id: "tom", reasoning: true }],
   });
-  await summarize("changelog");
-  expect(requests[0]).toMatchObject({ reasoning_effort: "medium" });
+  const program = start(["changelog"], { WHATSNEW_MODEL: "cat/tom:auto" });
+  expect(await program.exited).toBe(0);
+  expect(requests[0]).toMatchObject({
+    model: "tom",
+    reasoning_effort: "medium",
+  });
 });
 
-test("lines that quote something else are dropped", async () => {
+test("the model can search the whole text and the systems before it answers", async () => {
+  await logIn();
+  lookups = [
+    { name: "search_update", arguments: { id: 0, terms: ["PURR"] } },
+    { name: "search_update", arguments: { id: 9, terms: ["purr"] } },
+    { name: "search_systems", arguments: { terms: ["fish"] } },
+  ];
+  answer = { updates: [{ id: 0, lines: [LINE] }] };
+
+  expect(await summarize("changelog")).toEqual([
+    [{ kind: "change", text: "Purrs now.", systems: [] }],
+  ]);
+  expect(lastResult(1)).toContain("New purr. Set boot.cat.door.sizes.");
+  expect(lastResult(2)).toBe("Unknown id.");
+  expect(lastResult(3)).toBe("home: fish.kind = cod");
+});
+
+test("a model that keeps searching has to answer", async () => {
+  await logIn();
+  lookups = Array.from({ length: 9 }, () => ({
+    name: "search_systems",
+    arguments: { terms: ["fish"] },
+  }));
+  answer = { updates: [{ id: 0, lines: [LINE] }] };
+  expect(await summarize("changelog")).toEqual([
+    [{ kind: "change", text: "Purrs now.", systems: [] }],
+  ]);
+  expect(lastResult(9)).toBe("No more searches. Report now.");
+});
+
+test("the model reviews its answer, and the second one counts", async () => {
+  await logIn();
+  const report = (text: string) => ({
+    updates: [{ id: 0, lines: [{ ...LINE, text }] }],
+  });
+  lookups = [{ name: "report_summaries", arguments: report("Draft.") }];
+  answer = report("Final.");
+  expect(await summarize("changelog")).toEqual([
+    [{ kind: "change", text: "Final.", systems: [] }],
+  ]);
+  expect(lastResult(1)).toStartWith("Now review your lines");
+});
+
+test("the first answer is kept when the review fails", async () => {
+  await logIn();
+  const first = { updates: [{ id: 0, lines: [LINE] }] };
+  lookups = [{ name: "report_summaries", arguments: first }];
+  answer = { updates: "none" };
+  expect(await summarize("changelog")).toEqual([
+    [{ kind: "change", text: "Purrs now.", systems: [] }],
+  ]);
+});
+
+test("a made-up quote goes back to the model once, and is then dropped", async () => {
   await logIn();
   const madeUp = { ...LINE, quote: "Barks at strangers" };
   answer = { updates: [{ id: 0, lines: [madeUp, LINE] }] };
   expect(await summarize("changelog")).toEqual([
     [{ kind: "change", text: "Purrs now.", systems: [] }],
   ]);
+  // The answer, its correction and its review.
+  expect(requests).toHaveLength(3);
+  expect(lastResult(1)).toContain("0: Barks at strangers");
 });
 
 test("the most urgent lines come first, and a long answer is cut", async () => {
@@ -276,8 +357,9 @@ test("updates share a prompt until it is full", async () => {
   await logIn();
   answer = { updates: [{ id: 12, lines: [LINE] }] };
   const summaries = (await summarize(...Array(13).fill("long"))) as unknown[][];
-  expect(requests).toHaveLength(2);
-  expect(sentUpdates(0).length + sentUpdates(1).length).toBe(13);
+  // Every prompt gets an answer and its review.
+  expect(requests).toHaveLength(4);
+  expect(sentData(0).updates.length + sentData(1).updates.length).toBe(13);
   expect(summaries.map((lines) => lines.length)).toEqual([
     ...Array(12).fill(0),
     1,
@@ -309,7 +391,7 @@ test("changed options are summarized for every configuration", async () => {
       [{ kind: "change", text: "Adds a cat.", systems: [] }],
     ],
   });
-  expect(sentUpdates()[1]).toEqual({
+  expect(sentData().updates[1]).toEqual({
     id: 1,
     configuration: "work",
     changes: "+ cat.enable: true",

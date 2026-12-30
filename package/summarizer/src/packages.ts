@@ -8,43 +8,30 @@ import {
 } from "./forge.ts";
 import { fetchText, readPage } from "./http.ts";
 import {
-  isKernelTitleRelevant,
+  knownFile,
   knownPage,
   knownRepository,
   readGnuNotes,
   readDebianNotes,
   readFixedVulnerabilities,
+  readKernelCommits,
   readKernelSeries,
-  readKernelTitles,
 } from "./known.ts";
 import {
   addedNotes,
-  fitBlocks,
-  fitCommits,
-  fitNotes,
-  fitPatches,
+  clean,
+  describeCommits,
+  describePatches,
   notesInPatches,
+  splitBlocks,
 } from "./notes.ts";
 import { compareVersions, findTag, tagsBetween } from "./versions.ts";
 
 const KERNEL_HOMEPAGE = "https://www.kernel.org/";
 
-/** In characters. A token has about four. */
-export interface Budget {
-  notes: number;
-  commits: number;
-  patches: number;
-}
-
 // Shorter notes only name the version or link to a list of commits.
 const MIN_NOTES_LENGTH = 200;
 const FILE_LINK = /https:\/\/[^\s)>\]]+\.(?:md|txt|rst)/;
-
-/** What the systems use, to prefer notes about it. */
-export interface Focus {
-  terms?: RegExp;
-  drivers?: string[];
-}
 
 export interface PackageUpdate {
   name: string;
@@ -57,12 +44,14 @@ export interface PackageUpdate {
   revisions: [string | null, string | null];
 }
 
-export interface PackageNotes {
-  releaseNotes?: string;
-  commits?: string;
-  diff?: string;
+/** Everything there is to read about an update, as lists of entries. */
+export interface Notes {
+  releaseNotes?: string[];
+  commits?: string[];
+  /** One entry for each file. */
+  diff?: string[];
   /** A page that may be about other versions too. */
-  page?: string;
+  page?: string[];
   fixedVulnerabilities?: string[];
 }
 
@@ -135,9 +124,7 @@ async function readChangelogFile(
 async function readChanges(
   forge: Forge,
   update: PackageUpdate,
-  budget: Budget,
-  terms: RegExp | undefined,
-): Promise<PackageNotes> {
+): Promise<Notes> {
   const revisions = await findRevisions(forge, update);
   const changes =
     revisions && (await forge.compare(...revisions).catch(() => undefined));
@@ -145,34 +132,21 @@ async function readChanges(
     return {};
   }
 
-  const releaseNotes = fitNotes(
-    notesInPatches(changes.files),
-    budget.notes,
-    terms,
-  );
+  const releaseNotes = clean(notesInPatches(changes.files));
   if (releaseNotes.length >= MIN_NOTES_LENGTH) {
-    return { releaseNotes };
+    return { releaseNotes: splitBlocks(releaseNotes) };
   }
   return {
-    commits: fitCommits(changes.commits, budget.commits, terms),
-    diff: fitPatches(changes.files, budget.patches),
+    commits: describeCommits(changes.commits),
+    diff: describePatches(changes.files),
   };
 }
 
-async function readKernelNotes(
-  update: PackageUpdate,
-  budget: Budget,
-  { terms, drivers = [] }: Focus,
-): Promise<PackageNotes> {
-  const titles = await readKernelTitles(update.old, update.new);
-  if (titles.length > 0) {
-    const items = titles
-      .filter((title) => isKernelTitleRelevant(title, drivers))
-      .map((title) => `- ${title}`);
-    return { commits: fitBlocks(items, budget.commits) };
-  }
-  const series = await readKernelSeries(update.new);
-  return { releaseNotes: fitNotes(series, budget.notes, terms) };
+async function readKernelNotes(update: PackageUpdate): Promise<Notes> {
+  const commits = await readKernelCommits(update.old, update.new);
+  return commits.length > 0
+    ? { commits: describeCommits(commits) }
+    : { releaseNotes: splitBlocks(clean(await readKernelSeries(update.new))) };
 }
 
 /** Reads the release notes that aren't on a forge, or that a forge doesn't give. */
@@ -203,17 +177,11 @@ async function readDebian(update: PackageUpdate): Promise<string> {
   return findSection(page, update.old, update.new) ?? "";
 }
 
-async function readNotes(
-  update: PackageUpdate,
-  budget: Budget,
-  focus: Focus,
-): Promise<PackageNotes> {
+async function readNotes(update: PackageUpdate): Promise<Notes> {
   if (update.homepage === KERNEL_HOMEPAGE) {
-    return readKernelNotes(update, budget, focus);
+    return readKernelNotes(update);
   }
 
-  const { terms } = focus;
-  const fit = (text: string) => fitNotes(text, budget.notes, terms);
   const changelogForge = openForge(update.changelog);
   const forge =
     changelogForge ??
@@ -221,50 +189,48 @@ async function readNotes(
     openForge(update.repository) ??
     openForge(update.homepage);
 
-  let releaseNotes = "";
-  if (forge) {
-    releaseNotes = fit(
-      (await readChangelogFile(forge, update)) ||
-        (await readReleases(forge, update)),
-    );
-  }
+  const releaseNotes = clean(
+    forge
+      ? (await readChangelogFile(forge, update)) ||
+          (await readReleases(forge, update))
+      : "",
+  );
   if (releaseNotes.length >= MIN_NOTES_LENGTH) {
-    return { releaseNotes };
+    return { releaseNotes: splitBlocks(releaseNotes) };
   }
 
   // The address of a forge leads to a web page with the same text that the forge just didn't give.
   const website = changelogForge ? {} : await readWebsite(update);
-  const websiteNotes = fit(website.notes ?? "");
+  const websiteNotes = clean(website.notes ?? "");
   if (websiteNotes) {
-    return { releaseNotes: websiteNotes };
+    return { releaseNotes: splitBlocks(websiteNotes) };
   }
 
-  const changes = forge ? await readChanges(forge, update, budget, terms) : {};
-  if (releaseNotes || Object.values(changes).some(Boolean)) {
-    return { releaseNotes, ...changes };
+  const changes = forge ? await readChanges(forge, update) : {};
+  if (releaseNotes || Object.values(changes).some(({ length }) => length > 0)) {
+    return { releaseNotes: splitBlocks(releaseNotes), ...changes };
   }
 
-  const debianNotes = fit(await readDebian(update));
+  const debianNotes = clean(await readDebian(update));
   if (debianNotes) {
-    return { releaseNotes: debianNotes };
+    return { releaseNotes: splitBlocks(debianNotes) };
   }
   const page = website.page ?? (await readWebsite(update)).page;
-  return page ? { page: fit(page) } : {};
+  return page ? { page: splitBlocks(clean(page)) } : {};
 }
 
 /** Returns nothing when there is nothing to read about the update. */
 export async function readPackageNotes(
   update: PackageUpdate,
-  budget: Budget,
-  focus: Focus = {},
-): Promise<PackageNotes | undefined> {
+): Promise<Notes | undefined> {
   const isDowngrade = (compareVersions(update.old, update.new) ?? -1) >= 0;
   if (isDowngrade && !update.revisions.every(Boolean)) {
     return undefined;
   }
 
+  const changelog = knownFile(update.name, update.new) ?? update.changelog;
   const [notes, fixedVulnerabilities] = await Promise.all([
-    readNotes(update, budget, focus),
+    readNotes({ ...update, changelog }),
     readFixedVulnerabilities(update.name, update.old, update.new),
   ]);
   const found = Object.entries({

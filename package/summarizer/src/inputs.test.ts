@@ -6,15 +6,15 @@ const API = "https://api.github.com/repos";
 const RAW = "https://raw.githubusercontent.com";
 const NIXPKGS = "NixOS/nixpkgs";
 const MODULE = "nixos/modules/services/cat.nix";
-const BUDGET = { notes: 1000, commits: 1000, patches: 1000 };
 
 const system: System = {
   name: "home",
   modules: ["services.cat"],
   options: {},
   moduleFiles: [MODULE],
-  drivers: [],
+  machine: null,
   closure: {},
+  installed: {},
 };
 
 let pages: Record<string, unknown>;
@@ -33,7 +33,7 @@ afterEach(() => mock.restore());
 
 function readNotes(repository: string, systems = [system]) {
   const update = { name: "cats", repository, old: "old", new: "new" };
-  return readInputNotes(update, systems, BUDGET);
+  return readInputNotes(update, systems);
 }
 
 function addNixpkgsFile(path: string, old: string, latest: string): void {
@@ -63,8 +63,8 @@ test("nixpkgs is described by its new release notes and the modules in use", asy
   }
 
   expect(await readNotes(`https://github.com/${NIXPKGS}`)).toEqual({
-    releaseNotes: "- `services.cat` purrs.",
-    diff: `--- ${MODULE}\n@@\n \n-sound = 1\n+sound = 2`,
+    releaseNotes: ["- `services.cat` purrs.", "- `services.dog` barks."],
+    diff: [`--- ${MODULE}\n@@\n \n-sound = 1\n+sound = 2`],
   });
 });
 
@@ -90,9 +90,9 @@ test("other inputs are described by their releases, commits and changes", async 
     ],
   };
   expect(await readNotes("https://github.com/octo/cats")).toEqual({
-    releaseNotes: "# v2\n- Naps.",
-    commits: "- Purr\n- Nap",
-    diff: "--- cat.c\n+purr",
+    releaseNotes: ["# v2", "- Naps."],
+    commits: ["- Purr\n  Louder.", "- Nap"],
+    diff: ["--- cat.c\n+purr"],
   });
 });
 
@@ -123,8 +123,8 @@ test("important libraries are described when they have one version", async () =>
   };
   expect(await readDependencies([{ ...system, closure }])).toMatchObject([
     {
-      dependency: "openssl",
-      releaseNotes: expect.stringContaining("CVE-2026-1"),
+      name: "openssl",
+      notes: { releaseNotes: ["# openssl-3.5.10", body] },
     },
   ]);
 });

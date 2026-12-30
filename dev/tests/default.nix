@@ -25,6 +25,10 @@ let
           inherit whatsnew;
           nixpkgs.pkgs = pkgs;
           boot.isContainer = true;
+          fileSystems."/cat" = {
+            device = "/dev/cat";
+            fsType = "ext4";
+          };
           documentation.enable = false;
           system.stateVersion = lib.trivial.release;
         }
@@ -132,7 +136,10 @@ in
             check '.packages.hello.modules == []'
             check '.moduleFiles | index("nixos/modules/services/web-servers/nginx/default.nix")'
             check '.moduleFiles | all(startswith("nixos/modules/"))'
-        check '.drivers | contains(["btusb", "loop"])'
+        check '.machine.kernelModules | index("loop")'
+        check '.machine.devices | index("usb_controller: Cat toy, driver btusb")'
+        check '.machine.fileSystems["/cat"] == "ext4"'
+        check '.machine.services | index("nginx")'
             touch $out
       '';
 

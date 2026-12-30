@@ -49,7 +49,7 @@ in
       ) modules;
   };
   options = ownOptions.definitions;
-  drivers = import ./drivers.nix { inherit lib options; };
+  machine = import ./machine.nix { inherit lib options; };
   modules = lib.unique (lib.catAttrs "name" (lib.filter (module: module.files != [ ]) modules));
   # Those of the enabled modules and of the options set in the flake, to tell which changes of an input matter.
   moduleFiles = lib.naturalSort (

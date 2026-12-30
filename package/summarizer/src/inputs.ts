@@ -10,24 +10,18 @@ import { NOTABLE_DEPENDENCIES } from "./known.ts";
 import {
   addedNotes,
   clean,
+  describeCommits,
+  describePatches,
   diffText,
-  fitBlocks,
-  fitCommits,
-  fitPatches,
   notesInPatches,
   splitBlocks,
 } from "./notes.ts";
-import {
-  type Budget,
-  type PackageNotes,
-  readPackageNotes,
-} from "./packages.ts";
-import { type System, unusedModuleCheck } from "./systems.ts";
+import { type Notes, readPackageNotes } from "./packages.ts";
+import type { System } from "./systems.ts";
 
 const NIXPKGS = "https://github.com/NixOS/nixpkgs";
 const NIXPKGS_NOTES = ["nixos/doc/manual/release-notes", "doc/release-notes"];
 const NIXPKGS_MODULES = "nixos/modules";
-const DEPENDENCY_BUDGET: Budget = { notes: 1200, commits: 600, patches: 0 };
 
 export interface InputUpdate {
   name: string;
@@ -36,20 +30,17 @@ export interface InputUpdate {
   new: string | null;
 }
 
-export interface InputNotes {
-  releaseNotes?: string;
-  commits?: string;
-  /** Changes to the files that declare the modules a system uses, or else to any source file. */
-  diff?: string;
+export interface InputNotes extends Notes {
   /** Packages that moved to another major version. */
   majorUpdates?: string[];
 }
 
 /** An update of a library, which reaches the systems with nixpkgs. */
-export interface DependencyUpdate extends PackageNotes {
-  dependency: string;
+export interface DependencyUpdate {
+  name: string;
   old: string;
   new: string;
+  notes: Notes;
 }
 
 /** Returns what was added to the release notes, which cover half a year. */
@@ -136,19 +127,16 @@ export async function readDependencies(
   );
   const described = await Promise.all(
     notable.map(async ([name, [old, latest]]) => {
-      const notes = await readPackageNotes(
-        {
-          name,
-          old,
-          new: latest,
-          changelog: null,
-          homepage: null,
-          repository: null,
-          revisions: [null, null],
-        },
-        DEPENDENCY_BUDGET,
-      );
-      return notes && { dependency: name, old, new: latest, ...notes };
+      const notes = await readPackageNotes({
+        name,
+        old,
+        new: latest,
+        changelog: null,
+        homepage: null,
+        repository: null,
+        revisions: [null, null],
+      });
+      return notes && { name, old, new: latest, notes };
     }),
   );
   return described.filter((update) => update !== undefined);
@@ -164,24 +152,16 @@ async function readNixpkgs(
   forge: Forge,
   revisions: [string, string],
   systems: System[],
-  budget: Budget,
-  terms: RegExp | undefined,
 ): Promise<InputNotes> {
-  const isUnused = unusedModuleCheck(systems);
   const used = new Set(systems.flatMap(({ moduleFiles }) => moduleFiles));
-  const updates = singleUpdates(systems);
-  const [notes, modules] = await Promise.all([
+  const [releaseNotes, modules] = await Promise.all([
     readNixpkgsNotes(forge, ...revisions),
     readModuleChanges(forge, ...revisions, used).catch(() => []),
   ]);
   return {
-    releaseNotes: fitBlocks(
-      notes.filter((note) => !isUnused(note)),
-      budget.notes,
-      terms,
-    ),
-    diff: fitPatches(modules, budget.patches, used),
-    majorUpdates: majorUpdates(updates),
+    releaseNotes,
+    diff: describePatches(modules, used),
+    majorUpdates: majorUpdates(singleUpdates(systems)),
   };
 }
 
@@ -189,8 +169,6 @@ async function readRepository(
   forge: Forge,
   revisions: [string, string],
   systems: System[],
-  budget: Budget,
-  terms: RegExp | undefined,
 ): Promise<InputNotes> {
   const [changes, releases, tags] = await Promise.all([
     forge.compare(...revisions),
@@ -208,16 +186,13 @@ async function readRepository(
     notesInPatches(changes.files),
   ].join("\n\n");
 
-  const isUnused = unusedModuleCheck(systems);
-  const used = new Set(systems.flatMap(({ moduleFiles }) => moduleFiles));
   return {
-    releaseNotes: fitBlocks(
-      splitBlocks(clean(notes)).filter((note) => !isUnused(note)),
-      budget.notes,
-      terms,
+    releaseNotes: splitBlocks(clean(notes)),
+    commits: describeCommits(changes.commits),
+    diff: describePatches(
+      changes.files,
+      new Set(systems.flatMap(({ moduleFiles }) => moduleFiles)),
     ),
-    commits: fitCommits(changes.commits, budget.commits, terms),
-    diff: fitPatches(changes.files, budget.patches, used),
   };
 }
 
@@ -229,8 +204,6 @@ export function isNixpkgs(update: InputUpdate): boolean {
 export async function readInputNotes(
   update: InputUpdate,
   systems: System[],
-  budget: Budget,
-  terms?: RegExp,
 ): Promise<InputNotes | undefined> {
   const forge = openForge(update.repository);
   if (!forge || !update.old || !update.new) {
@@ -238,13 +211,9 @@ export async function readInputNotes(
   }
 
   const read = isNixpkgs(update) ? readNixpkgs : readRepository;
-  const notes = await read(
-    forge,
-    [update.old, update.new],
-    systems,
-    budget,
-    terms,
-  ).catch(() => ({}));
+  const notes = await read(forge, [update.old, update.new], systems).catch(
+    () => ({}),
+  );
   const found = Object.entries(notes).filter(([, value]) => value.length > 0);
   return found.length > 0 ? Object.fromEntries(found) : undefined;
 }

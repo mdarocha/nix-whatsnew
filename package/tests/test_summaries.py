@@ -37,7 +37,11 @@ def closures(tmp_path, monkeypatch):
             listing.write_text("".join(f"/nix/store/{'0' * 32}-{path}\n" for path in paths))
         nix_store = tmp_path / "bin" / "nix-store"
         nix_store.parent.mkdir()
-        nix_store.write_text(f'#!/bin/sh\ncat "{tmp_path}/new.closure"\n')
+        graph = tmp_path / "new.graph"
+        graph.write_text("".join(f'"{"0" * 32}-{path}" -> "{"1" * 32}-toy-1.0" [color = "red"];\n' for path in new))
+        nix_store.write_text(
+            f'#!/bin/sh\ncase "$2" in --graph) cat "{graph}" ;; *) cat "{tmp_path}/new.closure" ;; esac\n'
+        )
         nix_store.chmod(0o755)
         monkeypatch.setenv("PATH", str(nix_store.parent), prepend=os.pathsep)
         return ["--old-closure", str(tmp_path / "old.closure")]
@@ -70,9 +74,16 @@ def test_summary_is_under_its_update(whatsnew, summarizer):
         "inputs": [],
         "configurations": [],
         "systems": [
-            {"name": None, "modules": ["a"], "options": {}, "moduleFiles": [], "drivers": [], "closure": {}},
+            {
+                "name": None,
+                "modules": ["a"],
+                "options": {},
+                "moduleFiles": [],
+                "machine": None,
+                "closure": {},
+                "installed": {},
+            },
         ],
-        "listed": ["cat", "dog"],
     }
 
 
@@ -88,6 +99,7 @@ def test_input_is_summarized_from_what_changed_in_the_system(whatsnew, summarize
     ]
     [system] = summarizer.request["systems"]
     assert system["closure"] == {"glibc": [["2.44-57"], ["2.44-79"]], "nap": [["1"], ["2"]], "purr": [[], ["1.0"]]}
+    assert system["installed"] == {"glibc": {"2.44-79": ["toy"]}, "nap": {"2": ["toy"]}, "purr": {"1.0": ["toy"]}}
     assert system["options"]["cat.food.bowls"] == "1"
     assert len(system["options"]["cat.food.kind"]) == MAX_VALUE_LENGTH
 
