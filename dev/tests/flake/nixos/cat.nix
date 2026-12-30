@@ -7,6 +7,23 @@ let
   };
 in
 {
+  imports = [
+    # Reading an alias of a renamed option prints a warning.
+    (lib.doRename {
+      from = [
+        "cat"
+        "playthings"
+      ];
+      to = [
+        "cat"
+        "toys"
+      ];
+      visible = false;
+      warn = false;
+      use = _: abort "read a renamed option";
+    })
+  ];
+
   options = {
     cat = {
       inherit toys;
