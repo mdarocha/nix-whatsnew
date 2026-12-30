@@ -4,7 +4,6 @@ import { type PackageUpdate, readPackageNotes } from "./packages.ts";
 const API = "https://api.github.com/repos/octo/cat";
 const GITLAB = "https://gitlab.example.org/api/v4/projects/octo%2Fcat";
 const DEBIAN = "https://sources.debian.org";
-const BUDGET = { notes: 1000, commits: 1000, patches: 1000 };
 const NEWS = "## 2.0\n- Purrs.\n## 1.0\n- Naps.";
 const LONG_NOTE = "- Purrs louder than before.".padEnd(250, " Really.");
 
@@ -51,20 +50,22 @@ test("releases on the forge come before anything else", async () => {
     { tag_name: "v1.0", body: "- Naps.", prerelease: false },
   ];
   expect(
-    await readPackageNotes(
-      { ...update, homepage: "https://github.com/octo/cat" },
-      BUDGET,
-    ),
-  ).toEqual({ releaseNotes: `# v2.0\n${LONG_NOTE}\n# v1.5\n- Eats.` });
+    await readPackageNotes({
+      ...update,
+      homepage: "https://github.com/octo/cat",
+    }),
+  ).toEqual({
+    releaseNotes: ["# v2.0", LONG_NOTE, "# v1.5", "- Eats."],
+  });
   expect(requested.some((url) => url.includes("/compare/"))).toBeFalse();
 });
 
 test("a file on GitLab is read from the API instead of the web page", async () => {
   pages[`${GITLAB}/repository/files/docs%2FNEWS/raw?ref=v2.0`] = NEWS;
   const changelog = "https://gitlab.example.org/octo/cat/-/blob/v2.0/docs/NEWS";
-  expect(
-    await readPackageNotes({ ...update, changelog }, BUDGET),
-  ).toMatchObject({ releaseNotes: "## 2.0\n- Purrs." });
+  expect(await readPackageNotes({ ...update, changelog })).toMatchObject({
+    releaseNotes: ["## 2.0", "- Purrs."],
+  });
   expect(requested).not.toContain(changelog);
 });
 
@@ -80,11 +81,11 @@ test("a release that only links to its notes is followed", async () => {
   pages["https://raw.githubusercontent.com/octo/cat/main/notes/2.0.md"] =
     LONG_NOTE;
   expect(
-    await readPackageNotes(
-      { ...update, repository: "https://github.com/octo/cat.git" },
-      BUDGET,
-    ),
-  ).toEqual({ releaseNotes: `# v2.0\n${LONG_NOTE}` });
+    await readPackageNotes({
+      ...update,
+      repository: "https://github.com/octo/cat.git",
+    }),
+  ).toEqual({ releaseNotes: ["# v2.0", LONG_NOTE] });
 });
 
 test("without release notes, the changes between the tags are used", async () => {
@@ -98,11 +99,11 @@ test("without release notes, the changes between the tags are used", async () =>
     files: [{ filename: "cat.c", patch: "+purr" }],
   };
   expect(
-    await readPackageNotes(
-      { ...update, homepage: "https://github.com/octo/cat" },
-      BUDGET,
-    ),
-  ).toEqual({ commits: "- Purr", diff: "--- cat.c\n+purr" });
+    await readPackageNotes({
+      ...update,
+      homepage: "https://github.com/octo/cat",
+    }),
+  ).toEqual({ commits: ["- Purr"], diff: ["--- cat.c\n+purr"] });
 });
 
 test("a GNU project has its notes in the release", async () => {
@@ -110,17 +111,20 @@ test("a GNU project has its notes in the release", async () => {
   pages["https://mirrors.kernel.org/gnu/cat/cat-2.0.tar.gz"] =
     await archive.blob();
   expect(
-    await readPackageNotes(
-      { ...update, homepage: "https://www.gnu.org/software/cat/" },
-      BUDGET,
-    ),
-  ).toEqual({ releaseNotes: "## 2.0\n- Purrs." });
+    await readPackageNotes({
+      ...update,
+      homepage: "https://www.gnu.org/software/cat/",
+    }),
+  ).toEqual({ releaseNotes: ["## 2.0", "- Purrs."] });
 });
 
-test("the kernel is described by commits about the drivers in use", async () => {
+test("the kernel is described by its commits", async () => {
   const log = (...titles: string[]) =>
     titles
-      .map((title) => `commit 1\nDate:   Today\n\n    ${title}\n\n    Text.\n`)
+      .map(
+        (title) =>
+          `commit a1\nAuthor: Tom\nDate:   Today\n\n    ${title}\n\n    Text.\n`,
+      )
       .join("\n");
   const directory = "https://cdn.kernel.org/pub/linux/kernel/v6.x";
   pages[`${directory}/ChangeLog-6.18.2`] = log("drm/radeon: Fix cat");
@@ -135,9 +139,11 @@ test("the kernel is described by commits about the drivers in use", async () => 
     new: "6.18.3",
     homepage: "https://www.kernel.org/",
   };
-  expect(
-    await readPackageNotes(kernel, BUDGET, { drivers: ["radeon"] }),
-  ).toEqual({ commits: "- drm/radeon: Fix cat\n- tcp: Fix toy" });
+  expect(await readPackageNotes(kernel)).toEqual({
+    commits: ["drm/radeon: Fix cat", "net/mlx5: Fix dog", "tcp: Fix toy"].map(
+      (title) => `- ${title}\n  Text.`,
+    ),
+  });
 });
 
 test("Debian's copy of the source helps when nothing else can be read", async () => {
@@ -148,12 +154,23 @@ test("Debian's copy of the source helps when nothing else can be read", async ()
     content: [{ name: "ChangeLog" }, { name: "NEWS" }],
   };
   pages[`${DEBIAN}/data/main/c/cat/1:2.0-3/NEWS`] = NEWS;
-  expect(await readPackageNotes(update, BUDGET)).toEqual({
-    releaseNotes: "## 2.0\n- Purrs.",
+  expect(await readPackageNotes(update)).toEqual({
+    releaseNotes: ["## 2.0", "- Purrs."],
   });
 });
 
 test("Debian's copy isn't used while it is older", async () => {
   pages[`${DEBIAN}/api/src/cat/`] = { versions: [{ version: "1.0-1" }] };
-  expect(await readPackageNotes(update, BUDGET)).toBeUndefined();
+  expect(await readPackageNotes(update)).toBeUndefined();
+});
+
+test("Neovim's releases only say how to install it, so its news are read", async () => {
+  const neovim = "https://raw.githubusercontent.com/neovim/neovim";
+  pages[`${neovim}/v2.0/runtime/doc/news.txt`] = `Cats\n\n${LONG_NOTE}`;
+  pages[`${neovim}/v1.0/runtime/doc/news.txt`] = "Cats\n\n- Naps.";
+  const name = "neovim-unwrapped";
+  const changelog = "https://github.com/neovim/neovim/releases/tag/v2.0";
+  expect(await readPackageNotes({ ...update, name, changelog })).toMatchObject({
+    releaseNotes: expect.arrayContaining([LONG_NOTE]),
+  });
 });

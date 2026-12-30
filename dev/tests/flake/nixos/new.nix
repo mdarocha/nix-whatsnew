@@ -27,7 +27,12 @@
   boot.kernelModules = [ "loop" ];
   hardware.facter.report = {
     version = 1;
-    hardware.usb_controller = [ { driver_modules = [ "btusb" ]; } ];
+    hardware.usb_controller = [
+      {
+        model = "Cat toy";
+        driver = "btusb";
+      }
+    ];
   };
   users.motd = lib.mkIf false "still never shown";
 }

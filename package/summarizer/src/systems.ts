@@ -1,4 +1,4 @@
-/** What the systems use, to tell which changes matter to them. */
+/** What the systems consist of, to tell which changes matter to them. */
 
 export interface System {
   name: string | null;
@@ -7,130 +7,129 @@ export interface System {
   /** The options set in the flake, with their values cut to one short line. */
   options: Record<string, string>;
   moduleFiles: string[];
-  drivers: string[];
+  /** Null for Home Manager, and for manifests that don't have it yet. */
+  machine: {
+    devices: string[];
+    kernelModules: string[];
+    fileSystems: Record<string, string>;
+    services: string[];
+  } | null;
   /** The old and new versions of everything that differs, down to the dependencies. */
   closure: Record<string, [string[], string[]]>;
-}
-
-const MIN_TERM_LENGTH = 4;
-/** Parts of option names that say nothing on their own. */
-const GENERIC = new Set([
-  "auto",
-  "boot",
-  "command",
-  "config",
-  "enable",
-  "environment",
-  "extra",
-  "hardware",
-  "network",
-  "networking",
-  "package",
-  "packages",
-  "programs",
-  "security",
-  "server",
-  "service",
-  "services",
-  "settings",
-  "system",
-  "users",
-]);
-
-function matchWords(words: Iterable<string>): RegExp | undefined {
-  const names = [...new Set(words)].filter(
-    (word) =>
-      word.length >= MIN_TERM_LENGTH && !GENERIC.has(word.toLowerCase()),
-  );
-  return names.length > 0
-    ? new RegExp(
-        `(?<![\\w-])(?:${names.map((name) => RegExp.escape(name)).join("|")})(?![\\w-])`,
-        "i",
-      )
-    : undefined;
+  /** What needs each installed version of the packages in `closure`. Empty when the system isn't built. */
+  installed: Record<string, Record<string, string[]>>;
 }
 
 /** Enough to tell which parts of a system are configured, such as `services.nginx`. */
 const OPTION_DEPTH = 2;
-const MAX_SETTINGS = 15;
-const MODULE_NAME = /(?<!\w|(?<!\bconfig)\.)(?:services|programs)\.[\w-]+/g;
-const OPTION_NAME = /[a-zA-Z][\w-]*(?:\.[\w-]+)+/g;
 
-/** Matches the names of the modules and options that the systems use, and of the packages in the report. */
-export function matchUsed(
-  systems: System[],
-  packages: string[],
-): RegExp | undefined {
-  const names = systems.flatMap(({ modules, options }) => [
-    ...(modules ?? []),
-    ...Object.keys(options),
-  ]);
-  return matchWords([
-    ...names.flatMap((name) => name.split(".").slice(0, 3)),
-    ...packages,
-  ]);
+function label({ name }: System): string {
+  return name ?? "system";
 }
 
-/**
- * Returns a check for notes that are only about modules none of the systems use. Modules that are on by default count
- * as unused too, because the manifests don't have them. Neither do older manifests have those that another module
- * turned on.
- */
-export function unusedModuleCheck(
-  systems: System[],
-): (note: string) => boolean {
-  const used = systems.flatMap(({ modules, options }) => [
-    ...(modules ?? []),
-    ...Object.keys(options),
-  ]);
-  return (note) => {
-    const named = [...new Set(note.match(MODULE_NAME))];
-    return (
-      named.length > 0 &&
-      !named.some((module) =>
-        used.some((name) => `${name}.`.startsWith(`${module}.`)),
-      )
-    );
-  };
-}
-
-/** What the model gets to see of the systems. */
+/** What the model always gets to see of the systems. */
 export function describeSystems(systems: System[]): object[] {
-  return systems.map(({ name, modules, options, drivers }) => {
+  return systems.map((system) => {
+    const { modules, options, machine } = system;
     const parts = Object.keys(options).map((option) =>
       option.split(".").slice(0, OPTION_DEPTH).join("."),
     );
-    return {
-      ...(name && { name }),
-      ...(modules && { enabledModules: modules.join(" ") }),
+    const description = {
+      enabledModules: modules?.join(" "),
       // The names of enabled modules say more.
       configuredOptions: [...new Set(parts)]
         .filter((part) => !modules?.some((module) => module.startsWith(part)))
         .join(" "),
-      ...(drivers.length > 0 && { drivers: drivers.join(" ") }),
+      devices: machine?.devices.join("; "),
+      kernelModules: machine?.kernelModules.join(" "),
+      fileSystems: Object.entries(machine?.fileSystems ?? {})
+        .map(([path, type]) => `${path} ${type}`)
+        .join(", "),
+      services: machine?.services.join(" "),
+    };
+    // What isn't known has to be missing, because the model takes an empty list for none.
+    return {
+      name: label(system),
+      ...Object.fromEntries(
+        Object.entries(description).filter(([, value]) => value),
+      ),
     };
   });
 }
 
-/** Returns the values of the options that a text mentions, by system. Without them, the model can't tell what is already set. */
+/** Returns what needs each installed version of a package, by system. */
+export function describeInstalled(
+  systems: System[],
+  name: string,
+): Record<string, string> {
+  return Object.fromEntries(
+    systems.flatMap((system) => {
+      const versions = Object.entries(system.installed[name] ?? {});
+      return versions.length > 0
+        ? [
+            [
+              label(system),
+              versions
+                .map(
+                  ([version, dependents]) =>
+                    `${version} needed by ${dependents.join(", ") || "nothing else"}`,
+                )
+                .join("; "),
+            ],
+          ]
+        : [];
+    }),
+  );
+}
+
+const MAX_SETTINGS = 12;
+
+/** Returns the options that a text mentions, with their values, by system. Shows the model what is already set. */
 export function mentionedSettings(
   systems: System[],
   text: string,
 ): Record<string, string[]> {
-  const mentioned = [...new Set(text.match(OPTION_NAME))].filter(
-    (name) => name.split(".").length > OPTION_DEPTH,
-  );
+  const isMentioned = (option: string) => {
+    const parts = option.split(".");
+    // The text can name a group of options.
+    return parts.some(
+      (_, index) =>
+        index >= OPTION_DEPTH &&
+        text.includes(parts.slice(0, index + 1).join(".")),
+    );
+  };
   return Object.fromEntries(
-    systems.flatMap(({ name, options }) => {
-      const settings = Object.entries(options)
-        .filter(([option]) =>
-          mentioned.some(
-            (other) => option === other || option.startsWith(`${other}.`),
-          ),
-        )
+    systems.flatMap((system) => {
+      const settings = Object.entries(system.options)
+        .filter(([option]) => isMentioned(option))
         .slice(0, MAX_SETTINGS)
         .map(([option, value]) => `${option} = ${value}`);
-      return settings.length > 0 ? [[name ?? "system", settings]] : [];
+      return settings.length > 0 ? [[label(system), settings]] : [];
     }),
   );
+}
+
+/** Lists everything known about the systems, one fact on a line, for the model to search. */
+export function systemFacts(systems: System[]): string[] {
+  return systems.flatMap((system) => {
+    const { modules, options, machine, installed } = system;
+    return [
+      ...(modules ?? []).map((module) => `enabled module ${module}`),
+      ...Object.entries(options).map(([name, value]) => `${name} = ${value}`),
+      ...(machine
+        ? [
+            ...machine.services.map((name) => `service ${name}`),
+            ...machine.devices.map((device) => `device ${device}`),
+            ...machine.kernelModules.map((name) => `kernel module ${name}`),
+            ...Object.entries(machine.fileSystems).map(
+              ([path, type]) => `file system ${path} is ${type}`,
+            ),
+          ]
+        : []),
+      ...Object.keys(installed).map(
+        (name) =>
+          `package ${name}: ${describeInstalled([system], name)[label(system)]}`,
+      ),
+    ].map((fact) => `${label(system)}: ${fact}`);
+  });
 }

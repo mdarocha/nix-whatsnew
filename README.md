@@ -142,7 +142,7 @@ It uses the SDK of [omp](https://github.com/can1357/oh-my-pi), which is included
 
 Without either, the report has no summaries. `--no-summary` turns them off.
 
-The model is the one set for omp's `smol` role. If none is set, it's Claude Haiku 5.5, or a similar model if your provider doesn't have it. The effort is medium, unless the role sets another one.
+The model is Claude Sonnet 5.6 with medium effort, or the one set for omp's `default` role if your provider doesn't have it. Smaller models are much cheaper, but warned about more that doesn't matter to the system. To use another one, set `WHATSNEW_MODEL` to anything omp accepts, such as `anthropic/claude-haiku-5-5:medium`.
 
 ### What the model reads
 
@@ -156,16 +156,18 @@ For flake inputs, it's the release notes, the commits and the diff together. For
 
 The model also gets, to tell what matters to you:
 
-- the names of the enabled modules and of the options you set
-- the module that runs each package
-- the kernel drivers of the machine
+- the names of the enabled modules and of the options you set, and the values of options that the text about an update mentions
+- the module that runs each package, and what needs each version of it, so it can tell when an old version stays in use
+- the devices of the machine with their drivers, its kernel modules, file systems and systemd services
 - the vulnerabilities that Alpine Linux lists as fixed between the versions
-- the values of options that the text about an update mentions, cut to 100 characters
 - on pull requests, the changed options with their values, to sum up at the top of the comment what they do together
 
-Long texts are cut to their most important entries, a few thousand characters for each update. The model has to quote the text for every line it writes, and lines with a quote that isn't there are dropped.
+At first it sees a few thousand characters about each update. It then has two tools to check whether something applies: one searches the full text about an update, the other searches all of the above, with the values of every option set in your flake, cut to 100 characters.
 
-All of this is sent to the provider of the model. Changelogs and commits are untrusted text, so the model can't run anything or read files.
+The model has to quote the text for every line it writes. When a quote isn't there, it can correct the line once, and otherwise the line is dropped.
+
+> [!IMPORTANT]
+> What the model reads and finds is sent to its provider, including the values of options. Changelogs and commits are untrusted text, so the model can only search what `whatsnew` already loaded. It can't run anything, read files or open addresses.
 
 `whatsnew` reads GitHub with the token in `GITHUB_TOKEN` or `GH_TOKEN`, or else that of the `gh` command. Without a token, GitHub only answers 60 requests an hour.
 

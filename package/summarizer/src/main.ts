@@ -16,19 +16,20 @@ import {
   type Summary,
   type SummaryLine,
 } from "./model.ts";
-import { fitBlocks, mentionsSecurity } from "./notes.ts";
+import { makeLookups } from "./lookups.ts";
+import { outline } from "./notes.ts";
 import {
-  type Budget,
-  type Focus,
+  type Notes,
   type PackageUpdate,
   readPackageNotes,
 } from "./packages.ts";
-import { PROMPT } from "./prompts.ts";
+import { PROMPT, REVIEW } from "./prompts.ts";
 import {
+  describeInstalled,
   describeSystems,
-  matchUsed,
   mentionedSettings,
   type System,
+  systemFacts,
 } from "./systems.ts";
 
 /** Of the updates in it, in characters. */
@@ -36,13 +37,36 @@ const MAX_PROMPT_LENGTH = 24_000;
 const MAX_CHANGES_LENGTH = 16_000;
 const PARALLEL_READS = 16;
 const PARALLEL_PROMPTS = 6;
-/** Models can answer in the wrong format. */
-const MAX_ATTEMPTS = 2;
 const MAX_LINES = 5;
 
-// Twice as much didn't make the summaries better, and half as much lost important changes.
-const PACKAGE_BUDGET: Budget = { notes: 2500, commits: 1500, patches: 1500 };
-const INPUT_BUDGET: Budget = { notes: 5000, commits: 2000, patches: 3000 };
+/** How much of an update the model sees before it searches, in characters. A token has about four. */
+interface Budget {
+  releaseNotes: number;
+  commits: number;
+  diff: number;
+  page: number;
+}
+
+const PACKAGE_BUDGET: Budget = {
+  releaseNotes: 2500,
+  commits: 1500,
+  diff: 1500,
+  page: 2500,
+};
+const INPUT_BUDGET: Budget = {
+  releaseNotes: 6000,
+  commits: 2000,
+  diff: 3000,
+  page: 2500,
+};
+const DEPENDENCY_BUDGET: Budget = {
+  releaseNotes: 1500,
+  commits: 600,
+  diff: 0,
+  page: 1200,
+};
+/** Of all titles of commits, when the commits themselves are too long. */
+const MAX_TITLES_LENGTH = 20_000;
 
 /** Most urgent first. */
 const KINDS: SummaryLine["kind"][] = [
@@ -64,11 +88,15 @@ interface Request {
   /** What a pull request changes in the configurations, one text for each option or package. */
   configurations: { name: string | null; changes: string[] }[];
   systems: System[];
-  /** Names of the packages in the report. */
-  listed: string[];
 }
 
-type Update = { id: number } & Record<string, unknown>;
+interface Update {
+  id: number;
+  /** What the model gets to see at first. */
+  shown: Record<string, unknown>;
+  /** Everything there is to read about it. */
+  entries: string[];
+}
 
 type Line = Pick<SummaryLine, "kind" | "text"> & { systems: string[] };
 
@@ -102,28 +130,51 @@ async function mapParallel<T, R>(
 /** Leaves out the updates of a prompt that fails. */
 async function askModel(
   summarize: Summarize,
-  prompt: string,
-  data: unknown,
+  updates: Update[],
+  systems: System[],
 ): Promise<Summary[]> {
-  let failure: unknown;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    try {
-      return await summarize(prompt, data);
-    } catch (error) {
-      failure = error;
-    }
+  const checks = quoteChecks(updates);
+  try {
+    return await summarize({
+      prompt: PROMPT,
+      review: REVIEW,
+      data: {
+        systems: describeSystems(systems),
+        updates: updates.map(({ id, shown }) => ({ id, ...shown })),
+      },
+      lookups: makeLookups(updates, systemFacts(systems)),
+      check: (summaries) => {
+        const wrong = summaries.flatMap(({ id, lines }) =>
+          lines
+            .filter(({ quote }) => checks.get(id)?.(quote) === false)
+            .map(({ quote }) => `${id}: ${quote}`),
+        );
+        return wrong.length > 0
+          ? `These quotes are not in the data about their update. Copy the exact words, or drop the line, and report everything again:\n${wrong.join("\n")}`
+          : undefined;
+      },
+    });
+  } catch (error) {
+    console.error(
+      `warning: some updates were not summarized: ${firstLine(error)}`,
+    );
+    return [];
   }
-  console.error(
-    `warning: some updates were not summarized: ${firstLine(failure)}`,
+}
+
+function quoteChecks(
+  updates: Update[],
+): Map<number, (quote: string) => boolean> {
+  return new Map(
+    updates.map(({ id, shown, entries }) => [id, quoteCheck([shown, entries])]),
   );
-  return [];
 }
 
 /** Fills prompts up to a size, because each of them repeats the instructions and the systems. */
 function packPrompts(updates: Update[]): Update[][] {
   const prompts: { updates: Update[]; length: number }[] = [];
   for (const update of updates) {
-    const { length } = JSON.stringify(update);
+    const { length } = JSON.stringify(update.shown);
     const prompt = prompts.find(
       (candidate) => candidate.length + length <= MAX_PROMPT_LENGTH,
     );
@@ -146,9 +197,7 @@ function checkedLines(
   updates: Update[],
   summaries: Summary[],
 ): Map<number, Line[]> {
-  const checks = new Map(
-    updates.map((update) => [update.id, quoteCheck(update)]),
-  );
+  const checks = quoteChecks(updates);
   return new Map(
     summaries.map(({ id, lines }) => [
       id,
@@ -161,18 +210,36 @@ function checkedLines(
   );
 }
 
-/** Reads what there is to know about every update, or undefined where there is nothing. */
-function readUpdates(request: Request): Promise<(object | undefined)[]> {
-  const { packages, inputs, systems, listed } = request;
-  const focus: Focus = {
-    terms: matchUsed(systems, []),
-    drivers: systems.flatMap(({ drivers }) => drivers),
+/** Shortens the texts to the budget, and adds the settings that they mention. */
+function present(notes: Notes, budget: Budget, systems: System[]): object {
+  const settings = mentionedSettings(
+    systems,
+    Object.values(notes).flat().join("\n"),
+  );
+  const texts = Object.entries(notes).map(
+    ([name, entries]: [string, string[]]) => [
+      name,
+      name in budget
+        ? outline(
+            entries,
+            budget[name as keyof Budget],
+            name === "commits" ? MAX_TITLES_LENGTH : undefined,
+          )
+        : entries,
+    ],
+  );
+  return {
+    ...Object.fromEntries(texts.filter(([, text]) => text!.length > 0)),
+    ...(Object.keys(settings).length > 0 && { settings }),
   };
-  const inputTerms = matchUsed(systems, listed);
+}
 
-  const readers = [
+/** Reads what there is to know about every update, in order. Leaves out those where there is nothing. */
+async function readUpdates(request: Request): Promise<Omit<Update, "id">[][]> {
+  const { packages, inputs, systems } = request;
+  const readers: (() => Promise<Omit<Update, "id">[]>)[] = [
     ...packages.map((update) => async () => {
-      const notes = await readPackageNotes(update, PACKAGE_BUDGET, focus);
+      const notes = await readPackageNotes(update);
       const usedBy = update.systems.flatMap(({ name, modules }) =>
         modules
           ? [
@@ -180,44 +247,41 @@ function readUpdates(request: Request): Promise<(object | undefined)[]> {
             ]
           : [],
       );
-      return (
-        notes && {
-          package: update.name,
-          description: update.description,
-          ...(usedBy.length > 0 && { usedBy }),
-          ...notes,
-        }
-      );
+      return notes
+        ? [
+            {
+              shown: {
+                package: update.name,
+                old: update.old,
+                new: update.new,
+                description: update.description,
+                ...(usedBy.length > 0 && { usedBy }),
+                installed: describeInstalled(systems, update.name),
+                ...present(notes, PACKAGE_BUDGET, systems),
+              },
+              entries: Object.values(notes).flat(),
+            },
+          ]
+        : [];
     }),
     ...inputs.map((update) => async () => {
-      const notes = await readInputNotes(
-        update,
-        systems,
-        INPUT_BUDGET,
-        inputTerms,
-      );
-      return (
-        notes && {
-          flakeInput: update.name,
-          ...notes,
-          ...(notes.majorUpdates && { listed }),
-        }
-      );
+      const notes = await readInputNotes(update, systems);
+      return notes
+        ? [
+            {
+              shown: {
+                flakeInput: update.name,
+                old: update.old,
+                new: update.new,
+                ...present(notes, INPUT_BUDGET, systems),
+              },
+              entries: Object.values(notes).flat(),
+            },
+          ]
+        : [];
     }),
   ];
-  return mapParallel(readers, PARALLEL_READS, async (read) => {
-    const notes = await read();
-    if (!notes) {
-      return undefined;
-    }
-
-    const settings = mentionedSettings(systems, JSON.stringify(notes));
-    return {
-      ...notes,
-      ...(Object.keys(settings).length > 0 && { settings }),
-      ...(mentionsSecurity(notes) && { mentionsSecurity: true }),
-    };
-  });
+  return mapParallel(readers, PARALLEL_READS, (read) => read());
 }
 
 async function answer(request: Request): Promise<Answer | null> {
@@ -228,33 +292,37 @@ async function answer(request: Request): Promise<Answer | null> {
 
   const { packages, inputs, configurations, systems } = request;
   const nixpkgs = inputs.findIndex(isNixpkgs);
-  const [notes, dependencies] = await Promise.all([
+  const [read, dependencies] = await Promise.all([
     readUpdates(request),
     nixpkgs < 0 ? [] : readDependencies(systems),
   ]);
   const known = [...packages, ...inputs];
   const updates: Update[] = [
-    ...known.flatMap(({ old, new: latest }, id) =>
-      notes[id] ? [{ id, old, new: latest, ...notes[id] }] : [],
-    ),
-    ...dependencies.map((dependency, index) => ({
+    ...read.flatMap((found, id) => found.map((update) => ({ id, ...update }))),
+    ...dependencies.map(({ name, old, new: latest, notes }, index) => ({
       id: known.length + index,
-      ...dependency,
+      shown: {
+        library: name,
+        old,
+        new: latest,
+        installed: describeInstalled(systems, name),
+        ...present(notes, DEPENDENCY_BUDGET, systems),
+      },
+      entries: Object.values(notes).flat(),
     })),
     ...configurations.map(({ name, changes }, index) => ({
       id: known.length + dependencies.length + index,
-      configuration: name ?? "system",
-      changes: fitBlocks(changes, MAX_CHANGES_LENGTH),
+      shown: {
+        configuration: name ?? "system",
+        changes: outline(changes, MAX_CHANGES_LENGTH),
+      },
+      entries: changes,
     })),
   ];
   const summaries = await mapParallel(
     packPrompts(updates),
     PARALLEL_PROMPTS,
-    (updates) =>
-      askModel(summarize, PROMPT, {
-        systems: describeSystems(systems),
-        updates,
-      }),
+    (updates) => askModel(summarize, updates, systems),
   );
 
   const lines = checkedLines(updates, summaries.flat());

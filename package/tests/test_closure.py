@@ -1,4 +1,7 @@
-from whatsnew.closure import compare_closures
+from pathlib import Path
+
+from whatsnew import closure
+from whatsnew.closure import compare_closures, find_dependents
 
 STORE = f"/nix/store/{'0' * 32}-"
 
@@ -25,6 +28,19 @@ def test_versions(tmp_path):
         "cat": (["1.0"], ["3.0"]),
         "toy": (["0-unstable-2026-12-01"], ["0-unstable-2026-12-08"]),
     }
+
+
+def test_dependents_of_every_version(tmp_path, monkeypatch):
+    references = [("cat-1.0", "toy-2.0"), ("cat-1.0-man", "cat-1.0"), ("cat-2.0", "system-path"), ("unit", "etc")]
+    graph = "".join(f'"{"0" * 32}-{name}" -> "{"1" * 32}-{user}" [color = "red"];\n' for name, user in references)
+    monkeypatch.setattr(closure, "query_store", lambda query, _: graph if query == "--graph" else "")
+
+    assert find_dependents(tmp_path) == {"cat": {"1.0": {"toy"}, "2.0": {"system-path"}}}
+
+
+def test_derivation_has_no_dependents():
+    assert find_dependents(Path("/nix/store/cat.drv")) == {}
+    assert find_dependents(None) == {}
 
 
 def test_missing_closure_is_not_a_change(tmp_path):

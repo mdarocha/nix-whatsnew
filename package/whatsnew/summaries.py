@@ -13,10 +13,25 @@ MAX_VALUE_LENGTH = 100
 CHANGE_WIDTH = 120
 # A rewritten script or firewall is worth reading, unlike in the report.
 MAX_CHANGED_LINES = 120
+MAX_DEPENDENTS = 12
 
 
 def web_address(url):
     return url if (url or "").startswith("https://") else None
+
+
+def describe_installed(comparison):
+    """Returns what needs each version of the packages that differ, which also shows old versions that stay."""
+
+    def shorten(names):
+        hidden = len(names) - MAX_DEPENDENTS
+        return [*sorted(names)[:MAX_DEPENDENTS], *([f"and {hidden} more"] if hidden > 0 else [])]
+
+    return {
+        name: {version: shorten(names) for version, names in sorted(comparison.dependents[name].items())}
+        for name in comparison.closure_changes
+        if name in comparison.dependents
+    }
 
 
 def describe_system(comparison):
@@ -31,8 +46,9 @@ def describe_system(comparison):
         "modules": manifest.get("modules"),
         "options": options,
         "moduleFiles": manifest.get("moduleFiles", []),
-        "drivers": manifest.get("drivers", []),
+        "machine": manifest.get("machine"),
         "closure": comparison.closure_changes,
+        "installed": describe_installed(comparison),
     }
 
 
@@ -114,7 +130,6 @@ def request_summaries(report, with_overviews=False):
             "inputs": [{**update._asdict(), "repository": url} for update, url in repositories.items()],
             "configurations": configurations,
             "systems": [describe_system(comparison) for comparison in report.comparable],
-            "listed": sorted({entry.name for comparison in report.comparable for entry in comparison.packages.entries}),
         }
     )
     if answer is None:

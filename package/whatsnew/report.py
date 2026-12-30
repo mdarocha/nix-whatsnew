@@ -3,7 +3,7 @@ from functools import cached_property
 from pathlib import Path
 
 from whatsnew.changes import input_section, package_section
-from whatsnew.closure import compare_closures
+from whatsnew.closure import compare_closures, find_dependents
 from whatsnew.options import option_section
 
 
@@ -32,6 +32,10 @@ class Comparison:
     @cached_property
     def closure_changes(self):
         return compare_closures(*self.closures)
+
+    @cached_property
+    def dependents(self):
+        return find_dependents(self.closures[1])
 
     def options(self, width, **limits):
         return option_section(self.old["options"], self.new["options"], width, **limits)

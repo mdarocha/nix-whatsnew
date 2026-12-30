@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import {
+  describeInstalled,
+  describeSystems,
   mentionedSettings,
   type System,
-  unusedModuleCheck,
+  systemFacts,
 } from "./systems.ts";
 
 const system: System = {
@@ -11,26 +13,72 @@ const system: System = {
   options: {
     "boot.cat.door.sizes": "[1, 2]",
     "boot.cat.name": "Tom",
-    "programs.dog.enable": "true",
+    "services.cat.enable": "true",
   },
   moduleFiles: [],
-  drivers: [],
+  machine: {
+    devices: ["camera: Cat cam, driver uvcvideo"],
+    kernelModules: ["loop"],
+    fileSystems: { "/": "btrfs" },
+    services: ["cat"],
+  },
   closure: {},
+  installed: { toy: { "1.0": ["dog"], "2.0": [] } },
 };
 
-test("notes only about modules that are off are left out", () => {
-  const isUnused = unusedModuleCheck([system]);
-  expect(isUnused("`services.bird.enable` needs a cage.")).toBeTrue();
-  expect(isUnused("(if config.programs.bird.enable) It sings.")).toBeTrue();
-  expect(isUnused("`services.bird` now eats like `services.cat`.")).toBeFalse();
-  expect(isUnused("`programs.dog.leash` was removed.")).toBeFalse();
-  expect(isUnused("Everything is faster.")).toBeFalse();
+test("the description has the machine, and options without their values", () => {
+  expect(describeSystems([system])).toEqual([
+    {
+      name: "home",
+      enabledModules: "services.cat",
+      configuredOptions: "boot.cat",
+      devices: "camera: Cat cam, driver uvcvideo",
+      kernelModules: "loop",
+      fileSystems: "/ btrfs",
+      services: "cat",
+    },
+  ]);
 });
 
-test("the options tell what is on when the manifest doesn't have the modules", () => {
-  const isUnused = unusedModuleCheck([{ ...system, modules: null }]);
-  expect(isUnused("`services.bird.enable` needs a cage.")).toBeTrue();
-  expect(isUnused("`programs.dog.leash` was removed.")).toBeFalse();
+test("a manifest without the machine is described by its options", () => {
+  const older = { ...system, name: null, modules: null, machine: null };
+  expect(describeSystems([older])).toEqual([
+    { name: "system", configuredOptions: "boot.cat services.cat" },
+  ]);
+});
+
+test("hardware that isn't known is left out", () => {
+  const machine = {
+    devices: [],
+    kernelModules: ["loop"],
+    fileSystems: {},
+    services: [],
+  };
+  const [description] = describeSystems([{ ...system, machine }]);
+  expect(description).toHaveProperty("kernelModules");
+  expect(description).not.toHaveProperty("devices");
+  expect(description).not.toHaveProperty("fileSystems");
+});
+
+test("a version that stays behind is shown with what needs it", () => {
+  expect(describeInstalled([system], "toy")).toEqual({
+    home: "1.0 needed by dog; 2.0 needed by nothing else",
+  });
+  expect(describeInstalled([system], "bone")).toEqual({});
+});
+
+test("facts can be searched line by line", () => {
+  expect(systemFacts([system])).toEqual([
+    "home: enabled module services.cat",
+    "home: boot.cat.door.sizes = [1, 2]",
+    "home: boot.cat.name = Tom",
+    "home: services.cat.enable = true",
+    "home: service cat",
+    "home: device camera: Cat cam, driver uvcvideo",
+    "home: kernel module loop",
+    "home: file system / is btrfs",
+    "home: package toy: 1.0 needed by dog; 2.0 needed by nothing else",
+  ]);
 });
 
 test("only settings that an update mentions are shown", () => {

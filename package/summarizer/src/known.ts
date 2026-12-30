@@ -1,5 +1,5 @@
 /** Where projects keep their release notes when neither the package nor its forge tells. */
-import { type Forge, openForge } from "./forge.ts";
+import { type Commit, type Forge, openForge } from "./forge.ts";
 import { fetchJson, fetchText, readPage, request } from "./http.ts";
 import { compareVersions, isBetween, parseVersion } from "./versions.ts";
 
@@ -48,11 +48,21 @@ const PAGES: Record<string, string> = {
   sqlite: "https://sqlite.org/changes.html",
 };
 
+/** Files with the notes, for releases that only say how to install them. */
+const FILES: Record<string, (version: string) => string> = {
+  "neovim-unwrapped": (version) =>
+    `https://github.com/neovim/neovim/blob/v${version}/runtime/doc/news.txt`,
+};
+
 const GNU_HOMEPAGE = /^https?:\/\/(?:www\.)?gnu\.org\/software\/([\w-]+)/;
 const GNU_MIRROR = "https://mirrors.kernel.org/gnu";
 
 export function knownRepository(name: string): Forge | undefined {
   return openForge(REPOSITORIES[name] ?? null);
+}
+
+export function knownFile(name: string, version: string): string | undefined {
+  return FILES[name]?.(version);
 }
 
 export function knownPage(name: string): string | undefined {
@@ -80,30 +90,11 @@ export async function readGnuNotes(
   }
 }
 
-/** Parts of the kernel that every machine uses, as titles of commits name them. */
-const KERNEL_CORE =
-  /^(?:block|bpf|cgroup|cpufreq|crypto|dm|exec|futex|fs|genirq|io_uring|iommu|ip6?|ipv[46]|KEYS|mm|namei|net|netfilter|nf_\w+|PCI|sched|signal|splice|tcp|timers?|udp|vfs|workqueue|x86|xfrm)(?:\/(?!mlx)\w+)*:/i;
-
-/** Whether the title of a commit is about the core of the kernel or one of the drivers. */
-export function isKernelTitleRelevant(
-  title: string,
-  drivers: string[],
-): boolean {
-  const area = /^[^:]+(?::[^:]+)?(?=:)/.exec(title)?.[0].toLowerCase() ?? "";
-  const words = area.split(/[^\w-]+/).map((word) => word.replaceAll("-", "_"));
-  return (
-    KERNEL_CORE.test(title) ||
-    drivers.some((driver) =>
-      words.includes(driver.toLowerCase().replaceAll("-", "_")),
-    )
-  );
-}
-
-/** Returns the titles of the commits between two releases of one series, which the kernel has instead of notes. */
-export async function readKernelTitles(
+/** Returns the commits between two releases of one series, which the kernel has instead of notes. */
+export async function readKernelCommits(
   oldVersion: string,
   newVersion: string,
-): Promise<string[]> {
+): Promise<Commit[]> {
   const [old, latest] = [oldVersion, newVersion].map(
     (version) => parseVersion(version)?.numbers ?? [],
   );
@@ -122,7 +113,15 @@ export async function readKernelTitles(
     ),
   );
   return logs.flatMap((log) =>
-    Array.from(log.matchAll(/^Date:.*\n\n {4}(.+)$/gm), ([, title]) => title!),
+    Array.from(
+      log.matchAll(
+        /^commit (\w+)\n(?:\w.*\n)*\n((?: {4}.*\n?|\n(?! *commit))+)/gm,
+      ),
+      ([, id, message]) => ({
+        id: id!,
+        message: message!.replaceAll(/^ {4}/gm, "").trim(),
+      }),
+    ),
   );
 }
 

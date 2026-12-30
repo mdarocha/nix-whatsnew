@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import {
   addedNotes,
   clean,
+  describeCommits,
+  describePatches,
   diffText,
-  fitBlocks,
-  fitCommits,
-  fitPatches,
   notesInPatches,
+  outline,
   splitBlocks,
 } from "./notes.ts";
 
@@ -24,23 +24,30 @@ test("text that says nothing about the changes is removed", () => {
   );
 });
 
-test("the most important entries are kept with their headings, in order", () => {
-  const blocks = splitBlocks(
-    "# Fixes\n- A small fix.\n- Fixes CVE-2026-1.\n# Other\n- Text.\n# Breaking changes\n- Eats fish.\n- build: fixes a crash.",
-  );
-  expect(fitBlocks(blocks, 60)).toBe(
-    "# Fixes\n- Fixes CVE-2026-1.\n# Breaking changes\n- Eats fish.\n[3 less important entries left out]",
-  );
+test("entries are cut until they fit", () => {
+  const entries = ["# Cats", `- ${"Purrs. ".repeat(50)}`, "- Naps."];
+  expect(outline(entries, 1000)).toBe(entries.join("\n"));
+  const text = outline(entries, 300);
+  expect(text.length).toBeLessThan(360);
+  expect(text).toStartWith("# Cats\n- Purrs. ");
+  expect(text).toContain("[…]\n- Naps.\n[entries are cut");
 });
 
-test("entries about what a system uses come first", () => {
-  const blocks = ["- dog: barks", "- cat: purrs"];
-  expect(fitBlocks(blocks, 14, /cat/)).toStartWith("- cat: purrs");
+test("of a long list only the titles are shown, or what they are about", () => {
+  const entries = ["tail", "tail", "paw"].map(
+    (area) => `- ${area}: ${"Fix it ".repeat(20)}\n  Details.`,
+  );
+  const titles = outline(entries, 200, 1000);
+  expect(titles).toContain("- paw: Fix it");
+  expect(titles).not.toContain("Details.");
+  expect(outline(entries, 200)).toEndWith("about: tail (2), paw (1)]");
 });
 
-test("entries about other platforms come last", () => {
-  const blocks = splitBlocks("## Windows\n- Security fix.\n## All\n- Purrs.");
-  expect(fitBlocks(blocks, 15)).toStartWith("## All\n- Purrs.");
+test("notes that don't fit even when cut end with how many are left", () => {
+  const entries = Array.from({ length: 9 }, () => "Purr. ".repeat(30));
+  expect(outline(entries, 400)).toEndWith(
+    "[7 more entries, find them with search_update]",
+  );
 });
 
 test("added notes have their heading, and mark edited ones", () => {
@@ -55,16 +62,17 @@ test("added notes have their heading, and mark edited ones", () => {
   ]);
 });
 
-test("commits lose what is routine, and keep details that matter", () => {
+test("commits lose what is routine", () => {
   const commits = [
     "Merge branch 'cats'",
     "chore(deps): bump toys",
     "Purr\n\nNice.\n\nSigned-off-by: Tom",
     "Eat\n\nBREAKING: only fish.",
   ].map((message, index) => ({ id: String(index), message }));
-  expect(fitCommits(commits, 1000)).toBe(
-    "- Purr\n- Eat\n  BREAKING: only fish.",
-  );
+  expect(describeCommits(commits)).toEqual([
+    "- Purr\n  Nice.",
+    "- Eat\n  BREAKING: only fish.",
+  ]);
 });
 
 test("patches of files in use come first, and tests are left out", () => {
@@ -73,9 +81,10 @@ test("patches of files in use come first, and tests are left out", () => {
     { path: "modules/cat.nix", patch: "+cat = 1" },
     { path: "tests/a.c", patch: "+t" },
   ];
-  expect(fitPatches(files, 8, new Set(["modules/cat.nix"]))).toBe(
-    "--- modules/cat.nix\n+cat = 1\n[changes to 2 other files left out]",
-  );
+  expect(describePatches(files, new Set(["modules/cat.nix"]))).toEqual([
+    "--- modules/cat.nix\n+cat = 1",
+    "--- a.c\n+a",
+  ]);
 });
 
 test("news of Home Manager says when it applies", () => {
