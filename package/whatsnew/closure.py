@@ -57,14 +57,15 @@ def compare_closures(old_source, new_source):
     }
 
 
-def find_dependents(generation):
-    """Returns the names of what refers to each version of a package, by its name.
+def find_references(generation):
+    """Returns the names of what refers to each version of a package, by its name, and of what each package refers to.
 
     Empty for a derivation, which refers to everything it takes to build it.
     """
     dependents = defaultdict(lambda: defaultdict(set))
+    dependencies = defaultdict(set)
     if generation is None or not generation.is_dir():
-        return dependents
+        return dependents, dependencies
 
     for name, dependent in REFERENCE.findall(query_store("--graph", generation)):
         package, version = split_name(name)
@@ -72,4 +73,5 @@ def find_dependents(generation):
         if version:
             # Keeps a version that only its own outputs refer to.
             dependents[package][version] |= {dependent_package} - {package}
-    return dependents
+        dependencies[dependent_package] |= {package} - {dependent_package}
+    return dependents, dependencies

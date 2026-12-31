@@ -152,17 +152,17 @@ For every update, `whatsnew` uses the first of these that says something:
 2. The commits and the diff between the two versions.
 3. Debian's copy of the changelog, or the whole changelog page when the part about the update can't be found.
 
-For flake inputs, it's the release notes, the commits and the diff together. For nixpkgs, that means the new entries in its release notes, the changes to the modules you use, and the updates of important libraries such as OpenSSL.
+For flake inputs, it's the release notes, the commits and the diff together. A later commit can undo what an earlier message says, so the model has to check messages against the diff. For nixpkgs, that means the new entries in its release notes, the changes to the modules you use, and the updates of important libraries such as OpenSSL.
 
 The model also gets, to tell what matters to you:
 
 - the names of the enabled modules and of the options you set, and the values of options that the text about an update mentions
-- the module that runs each package, and what needs each version of it, so it can tell when an old version stays in use
+- the module that runs each package, what needs each version of it, so it can tell when an old version stays in use, and which libraries it is built with
 - the devices of the machine with their drivers, its kernel modules, file systems and systemd services
-- the vulnerabilities that Alpine Linux lists as fixed between the versions
+- the vulnerabilities that the release notes or Alpine Linux list as fixed between the versions, with descriptions from [OSV](https://osv.dev)
 - on pull requests, the changed options with their values, to sum up at the top of the comment what they do together
 
-At first it sees a few thousand characters about each update. It then has two tools to check whether something applies: one searches the full text about an update, the other searches all of the above, with the values of every option set in your flake, cut to 100 characters.
+At first it sees a few thousand characters about each package, and up to 28,000 about each flake input. It then has two tools to check whether something applies: one searches the full text about an update, the other searches all of the above, with the values of every option set in your flake, cut to 100 characters.
 
 The model has to quote the text for every line it writes. When a quote isn't there, it can correct the line once, and otherwise the line is dropped.
 

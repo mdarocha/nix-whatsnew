@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { findSection, fromVersion } from "./changelog.ts";
+import { findSection, fromVersion, notesSince } from "./changelog.ts";
 
 test.each([
   ["headings", "Intro.\n## 2.0\nNew.\n## 1.0\nOld.", "## 2.0\nNew.\n"],
@@ -44,4 +44,13 @@ test("a final zero can be missing", () => {
 
 test("a page without a section for the update starts at the new version", () => {
   expect(fromVersion("2.0\nMenu.\n## 2.0\nNew.", "2.0")).toBe("## 2.0\nNew.");
+});
+
+test("a page without the newest releases is read down to the old version", () => {
+  const page =
+    "cat 2.0\n===\nNew in 2.\ncat 1.5\n===\nNap.\ncat 1.0\n===\nOld.";
+  expect(notesSince(page, "1.0", "2.1")).toBe(
+    "cat 2.0\n===\nNew in 2.\ncat 1.5\n===\nNap.\n",
+  );
+  expect(notesSince(page, "2.0", "2.1")).toBeUndefined();
 });

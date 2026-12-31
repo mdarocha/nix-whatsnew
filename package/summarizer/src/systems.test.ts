@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  describeDependencies,
   describeInstalled,
   describeSystems,
   mentionedSettings,
@@ -24,6 +25,7 @@ const system: System = {
   },
   closure: {},
   installed: { toy: { "1.0": ["dog"], "2.0": [] } },
+  dependencies: { toy: ["felt", "string"] },
 };
 
 test("the description has the machine, and options without their values", () => {
@@ -65,6 +67,13 @@ test("a version that stays behind is shown with what needs it", () => {
     home: "1.0 needed by dog; 2.0 needed by nothing else",
   });
   expect(describeInstalled([system], "bone")).toEqual({});
+});
+
+test("a package is shown with what it refers to", () => {
+  expect(describeDependencies([system], "toy")).toEqual({
+    builtWith: { home: "felt string" },
+  });
+  expect(describeDependencies([system], "bone")).toEqual({});
 });
 
 test("facts can be searched line by line", () => {

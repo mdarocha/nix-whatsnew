@@ -11,11 +11,12 @@ systems says what each configuration consists of:
 updates are packages, flake inputs and libraries, each with some of:
 - usedBy: the modules that run the package, by system. Without one, it is there as a command, as a library or as part of the base system.
 - installed: every version that is on the system after the update, with what needs it. An old version in it stays in use there, so a fix doesn't reach the programs that need it. "system-path" means that users have it as a command.
+- builtWith: what the package refers to. An optional library that isn't in it isn't built in, so changes that need it don't apply.
 - releaseNotes: can cover other versions too. Use only those after the old one, up to the new one. An entry marked [edited] was there before, and only its wording may be new.
-- commits and diff: changes to the source. For nixpkgs, only to the modules in use.
+- commits and diff: changes to the source. For nixpkgs, only to the modules in use. The diff compares the two versions, so it shows what is true in the end, while a commit message only describes that one step, which a later commit can change or undo. Before you report what a commit message says, check it in the diff, also with search_update. Leave out what the diff doesn't bear out, without a word about it: the reader hasn't seen the message.
 - settings: values that the systems already have for options that the notes mention. What they already set isn't left to do.
 - page: a web page that may not be about these versions
-- fixedVulnerabilities: what another distribution lists as fixed between the versions. The list doesn't say what each of them affects.
+- fixedVulnerabilities: what the notes or another distribution name as fixed, some with a description. Many need a platform, feature or setting, so check each against the systems and builtWith, and leave out those that can't affect them.
 - majorUpdates: packages that moved to another major version, in the systems or needed to build them
 - configuration and changes: what a pull request changes in one system. In the lines under a changed option, - is before and + is after.
 

@@ -205,6 +205,37 @@ async function readAlpineFixes(): Promise<Fixes> {
   );
 }
 
+const VULNERABILITIES = "https://api.osv.dev/v1/vulns";
+const MAX_DESCRIBED = 20;
+const MAX_DESCRIPTION_LENGTH = 300;
+
+async function describeVulnerability(id: string): Promise<string> {
+  // Debian's entries describe many that OSV doesn't have under their own id.
+  for (const entry of [`DEBIAN-${id}`, id]) {
+    try {
+      const { details = "" } = await fetchJson<{ details?: string }>(
+        `${VULNERABILITIES}/${entry}`,
+      );
+      if (details) {
+        const text = details.replaceAll(/\s+/g, " ").trim();
+        return `${id}: ${text.slice(0, MAX_DESCRIPTION_LENGTH)}`;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return id;
+}
+
+/** Adds what each vulnerability is about, which often says what it takes to be affected. */
+export function describeVulnerabilities(ids: string[]): Promise<string[]> {
+  return Promise.all(
+    ids.map((id, index) =>
+      index < MAX_DESCRIBED ? describeVulnerability(id) : id,
+    ),
+  );
+}
+
 /** Returns the vulnerabilities fixed between two versions, as Alpine Linux records them. */
 export async function readFixedVulnerabilities(
   name: string,
