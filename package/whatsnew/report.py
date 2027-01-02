@@ -85,8 +85,10 @@ class Report:
             message = None if sections else "No other changes." if inputs.entries else "No changes."
             parts.append(Part(comparison.name, message, sections=sections))
 
+        overviews = dict(self.overviews)
         for part in parts:
-            part.overview = self.overviews.get(part.name, [])
+            # The part with the inputs has no name, like a configuration on its own.
+            part.overview = overviews.pop(part.name, [])
 
         unused = dict(self.summaries)
         for entry in (entry for part in parts for section in part.sections for entry in section.entries):
