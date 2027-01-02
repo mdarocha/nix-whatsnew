@@ -6,6 +6,7 @@ from whatsnew.entries import ADDED, CHANGED, REMOVED, count, format_summary
 
 WIDTH = 120
 CLASSES = {ADDED: "added", REMOVED: "removed", CHANGED: "changed"}
+LINE_CLASSES = {kind.marker: name for kind, name in CLASSES.items()}
 
 
 def link(text, url):
@@ -29,6 +30,11 @@ def render_summary(lines):
     return f'<ul class="summary">{"".join(items)}</ul>'
 
 
+def render_line(line):
+    name = LINE_CLASSES.get(line[:1])
+    return f'<span class="{name}">{escape(line)}</span>' if name else escape(line)
+
+
 def render_entry(entry):
     parts = [link(entry.name, entry.url)]
     if entry.more:
@@ -39,8 +45,8 @@ def render_entry(entry):
     if entry.description:
         parts.append(escape(entry.description))
     if entry.lines:
-        diff = "\n".join(text.plain for text in entry.lines)
-        parts.append(f"<pre>{escape(diff)}</pre>")
+        diff = "\n".join(render_line(text.plain) for text in entry.lines)
+        parts.append(f"<pre>{diff}</pre>")
     if entry.summary:
         parts.append(render_summary(entry.summary))
     return f'<li class="{CLASSES[entry.kind]}">{" ".join(parts)}</li>'

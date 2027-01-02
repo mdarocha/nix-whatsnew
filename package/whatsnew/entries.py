@@ -13,9 +13,9 @@ class Kind(NamedTuple):
     emoji: str
 
 
-ADDED = Kind("+", "green", "🟢")
-REMOVED = Kind("-", "red", "🔴")
-CHANGED = Kind("~", "yellow", "🟡")
+ADDED = Kind("+", "green", "➕")
+REMOVED = Kind("-", "red", "➖")
+CHANGED = Kind("~", "yellow", "〰️")
 
 CODE_SPAN = re.compile(r"`([^`]+)`")
 

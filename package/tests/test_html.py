@@ -1,3 +1,5 @@
+import re
+
 from conftest import make_input, make_package
 
 from whatsnew.entries import SummaryLine, Update
@@ -41,6 +43,13 @@ def test_overview_is_shown_once_at_the_top():
     overview = '<ul class="summary"><li class="change">Naps are &lt;over&gt;.</li></ul>\n'
     assert page.startswith(f'<div class="whatsnew">\n{overview}')
     assert page.count(overview) == 1
+
+
+def test_lines_of_a_diff_say_what_they_are():
+    old, new = (manifest("1.0", None, [f"{toy}{index}" for index in range(20)]) for toy in ("<ball>", "mouse"))
+    page = render(Report([Comparison(old, new)]))
+    assert '<pre><span class="removed">- &lt;ball&gt;0</span>\n<span class="removed">- &lt;ball&gt;1</span>\n' in page
+    assert re.search(r"</span>\n… \d+ more</pre>", page)
 
 
 def test_nothing_to_compare():

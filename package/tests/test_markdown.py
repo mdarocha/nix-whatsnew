@@ -36,25 +36,25 @@ def test_report():
         "> [!NOTE]\n"
         "> - Naps are over.\n\n"
         "### Packages (2)\n\n"
-        "🟡 **`cat`** `1.0 → 2.0` · [changelog](https://example.org/log)\n\n"
+        "〰️ **`cat`** `1.0 → 2.0` · [changelog](https://example.org/log)\n\n"
         "> [!WARNING]\n"
         "> - Purrs now.\n"
         "> - **Breaking:** `nap_time` \\*moved\\*.\n\n"
         "<details>\n<summary>1 more</summary>\n\n"
         "|  | Name | Version | Details |\n"
         "| - | - | - | - |\n"
-        "| 🟡 | `dog` | `1\\|0 → 1\\|1` |  |\n\n"
+        "| 〰️ | `dog` | `1\\|0 → 1\\|1` |  |\n\n"
         "</details>\n\n"
         "<details>\n<summary><b>Options</b> (3)</summary>\n\n"
-        "- 🟡 `cat.toys`\n"
+        "- 〰️ `cat.toys`\n"
         "  ```diff\n"
         "  + mouse\n"
         "  ```\n\n"
         "|  | Option | Value |\n"
         "| - | - | - |\n"
         "|  | **`cat`** |  |\n"
-        "| 🟡 | `age` | `1 → 2` |\n"
-        "| 🟡 | `sound` | `meow → purr` |\n\n"
+        "| 〰️ | `age` | `1 → 2` |\n"
+        "| 〰️ | `sound` | `meow → purr` |\n\n"
         "</details>\n"
     )
 
@@ -82,7 +82,7 @@ def test_many_options_are_grouped_by_the_start_of_their_names():
 def test_only_diffs_need_no_table():
     old, new = (manifest(options={"cat.toys": [toys]}) for toys in (["ball"], ["mouse"]))
     page = render(Report([Comparison(old, new)]))
-    assert "- 🟡 `cat.toys`\n  ```diff\n  - ball\n  + mouse\n  ```\n\n</details>" in page
+    assert "- 〰️ `cat.toys`\n  ```diff\n  - ball\n  + mouse\n  ```\n\n</details>" in page
     assert "| Option |" not in page
 
 
