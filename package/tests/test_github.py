@@ -4,7 +4,7 @@ from threading import Thread
 from time import sleep
 
 import pytest
-from conftest import make_package
+from conftest import make_input, make_package
 
 from whatsnew import github as reporter
 from whatsnew.github import MAX_COMMENT_LENGTH
@@ -96,6 +96,14 @@ def test_changed_options_have_an_overview(github, whatsnew, summarizer):
     whatsnew(*OPTIONS)
     assert summarizer.request["configurations"] == [{"name": None, "changes": ["changed cat.sound: meow → purr"]}]
     assert "> [!NOTE]\n> - Purrs instead.\n" in github.writes[0][2]
+
+
+def test_overview_is_printed_once(github, whatsnew, summarizer):
+    old = {**OPTIONS[0], "inputs": {"cats": make_input("a" * 40)}}
+    new = {**OPTIONS[1], "inputs": {"cats": make_input("b" * 40)}}
+    line = {"text": "Purrs instead.", "kind": "change", "systems": []}
+    summarizer.answer({"packages": [], "inputs": [[]], "configurations": [[line]]})
+    assert whatsnew(old, new).count("Purrs instead.") == 1
 
 
 def test_model_is_told_what_was_removed(github, whatsnew, summarizer):

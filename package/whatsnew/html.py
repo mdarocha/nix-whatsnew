@@ -69,6 +69,8 @@ def render_part(part):
     blocks = [f"<h2>{escape(part.name)}</h2>"] if part.name else []
     if part.message:
         blocks.append(f"<p>{escape(part.message)}</p>")
+    if part.overview:
+        blocks.append(render_summary(part.overview))
     return "\n".join(blocks + [render_section(section) for section in part.sections])
 
 

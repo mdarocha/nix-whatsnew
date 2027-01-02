@@ -1,4 +1,4 @@
-from conftest import make_package
+from conftest import make_input, make_package
 
 from whatsnew.entries import SummaryLine, Update
 from whatsnew.html import render
@@ -31,6 +31,16 @@ def test_report():
         "</ul>\n</details>\n"
         "</div>\n"
     )
+
+
+def test_overview_is_shown_once_at_the_top():
+    old = {**manifest("1.0", None, "meow"), "inputs": {"cats": make_input("a" * 40)}}
+    new = {**manifest("2.0", None, "purr"), "inputs": {"cats": make_input("b" * 40)}}
+    page = render(Report([Comparison(old, new)], overviews={None: [SummaryLine("Naps are <over>.")]}))
+
+    overview = '<ul class="summary"><li class="change">Naps are &lt;over&gt;.</li></ul>\n'
+    assert page.startswith(f'<div class="whatsnew">\n{overview}')
+    assert page.count(overview) == 1
 
 
 def test_nothing_to_compare():
